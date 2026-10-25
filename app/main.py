@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+
+from app.ai.client import build_ai_client
+from app.api import digests, emails, events, ingest
+from app.config import Settings, get_settings
+from app.db import Database
+from app.services.digest import DigestService
+from app.services.processor import Processor
+
+logger = logging.getLogger(__name__)
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    logging.basicConfig(
+        level=getattr(logging, settings.log_level.upper(), logging.INFO),
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        db = Database(settings.database_path)
+        db.initialize()
+        interrupted = db.requeue_interrupted()
+        if interrupted:
+            logger.warning("Requeued %s interrupted email(s)", interrupted)
+
+        client = build_ai_client(settings)
+        digest_service = DigestService(
+            client,
+            max_input_chars=settings.ai_max_input_chars,
+            max_chunks=settings.ai_max_chunks,
+            max_items=settings.ai_max_items,
+        )
+        processor = Processor(db, settings, digest_service)
+
+        app.state.db = db
+        app.state.digest_service = digest_service
+        app.state.processor = processor
+        app.state.ai_client = client
+
+        if not settings.disable_processor:
+            await processor.start()
+        else:
+            logger.info("Email processor is disabled by configuration")
+
+        try:
+            yield
+        finally:
+            await processor.stop()
+            await client.aclose()
+
+    app = FastAPI(
+        title="Scraper API",
+        version="0.1.0",
+        lifespan=lifespan,
+    )
+    app.state.settings = settings
+
+    @app.get("/")
+    async def root() -> dict:
+        return {
+            "service": "scraper-api",
+            "docs": "/docs",
+            "health": "/healthz",
+        }
+
+    @app.get("/healthz")
+    async def healthz(request: Request) -> dict:
+        return {
+            "status": "ok",
+            "queue": request.app.state.db.count_by_status(),
+            "processor_running": request.app.state.processor.running,
+        }
+
+    app.include_router(ingest.router, prefix="/api/v1")
+    app.include_router(digests.router, prefix="/api/v1")
+    app.include_router(emails.router, prefix="/api/v1")
+    app.include_router(events.router, prefix="/api/v1")
+
+    return app
+
+
+app = create_app()

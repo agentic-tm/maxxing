@@ -1,0 +1,13 @@
+{
+  "name": "newsletter-worker",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "deploy": "uv run --env-file .env.uv pywrangler deploy",
+    "dev": "uv run --env-file .env.uv pywrangler dev",
+    "start": "uv run --env-file .env.uv pywrangler dev"
+  },
+  "devDependencies": {
+    "wrangler": "^4.149.0"
+  }
+}

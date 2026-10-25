@@ -1,0 +1,91 @@
+from __future__ import annotations
+
+import re
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def normalize_address(value: str) -> str:
+    """Return a lower-case bare email address from a header-like value."""
+    value = (value or "").strip().lower()
+    match = re.search(r"<([^<>]+)>", value)
+    if match:
+        value = match.group(1)
+    return value.strip()
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    database_path: Path = Path("./data/app.db")
+
+    ingest_token: str = "dev-ingest-token"
+    allowed_senders: str = "*"
+    max_email_bytes: int = 25 * 1024 * 1024
+
+    ai_mode: Literal["mock", "live"] = "mock"
+    ai_base_url: str = "https://api.openai.com/v1"
+    ai_api_key: str = ""
+    ai_model: str = ""
+    ai_timeout_seconds: float = 60.0
+    ai_session_id: str = ""
+    ai_user_agent: str = "newsletter-processing/0.1"
+    ai_max_input_chars: int = 40_000
+    ai_max_chunks: int = 4
+    ai_max_items: int = 8
+
+    processing_poll_seconds: float = 1.0
+    max_attempts: int = 5
+    disable_processor: bool = False
+
+    event_sync_timeout_seconds: float = 15.0
+    event_sync_stale_seconds: int = 600
+
+    log_level: str = "INFO"
+
+    @field_validator("database_path", mode="before")
+    @classmethod
+    def _expand_database_path(cls, value: object) -> object:
+        if isinstance(value, str):
+            return Path(value).expanduser()
+        return value
+
+    @property
+    def allowed_senders_set(self) -> set[str]:
+        return {
+            part.strip().lower()
+            for part in re.split(r"[\s,]+", self.allowed_senders)
+            if part.strip()
+        }
+
+    def is_sender_allowed(self, sender: str) -> bool:
+        allowed = self.allowed_senders_set
+        if "*" in allowed:
+            return True
+
+        address = normalize_address(sender)
+        if not address:
+            return False
+        if address in allowed:
+            return True
+
+        domain = address.rsplit("@", 1)[-1]
+        return f"@{domain}" in allowed or domain in allowed
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+def build_settings(**overrides: object) -> Settings:
+    """Create settings with explicit overrides, bypassing the cached instance."""
+    return Settings(**overrides)

@@ -1,0 +1,49 @@
+{
+  "has_more": false,
+  "entries": [
+    {
+      "event": {
+        "api_id": "evt-banat-it",
+        "name": "Banat IT December Meetup",
+        "start_at": "2099-12-10T17:00:00.000Z",
+        "end_at": "2099-12-10T19:00:00.000Z",
+        "url": "https://luma.com/banat-it-december",
+        "timezone": "Europe/Bucharest",
+        "geo_address_info": {
+          "city": "Timișoara",
+          "address": "Str. Banat 2",
+          "full_address": "Str. Banat 2, Timișoara",
+          "place_coordinate": {
+            "latitude": 45.7600,
+            "longitude": 21.2300
+          }
+        }
+      },
+      "calendar": {
+        "name": "Banat IT"
+      }
+    },
+    {
+      "event": {
+        "api_id": "evt-cal-ai",
+        "name": "Timișoara AI Meetup",
+        "start_at": "2099-11-12T18:00:00.000Z",
+        "end_at": "2099-11-12T20:00:00.000Z",
+        "url": "/events/timisoara-ai",
+        "timezone": "Europe/Bucharest",
+        "geo_address_info": {
+          "city": "Timișoara",
+          "address": "Str. Example 1",
+          "full_address": "Str. Example 1, Timișoara",
+          "place_coordinate": {
+            "latitude": 45.7489,
+            "longitude": 21.2087
+          }
+        }
+      },
+      "calendar": {
+        "name": "Banat IT"
+      }
+    }
+  ]
+}

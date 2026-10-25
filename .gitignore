@@ -1,1 +1,9 @@
 /.venv
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+data/
+more_upcoming_events.py
+timjs_indietm.py
+for_timjs_indietm.py

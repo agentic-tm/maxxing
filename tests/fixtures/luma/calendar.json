@@ -1,0 +1,75 @@
+{
+  "upcoming": {
+    "has_more": false,
+    "entries": [
+      {
+        "event": {
+          "api_id": "evt-cal-ai",
+          "name": "Timișoara AI Meetup",
+          "start_at": "2099-11-12T18:00:00.000Z",
+          "end_at": "2099-11-12T20:00:00.000Z",
+          "url": "/events/timisoara-ai",
+          "timezone": "Europe/Bucharest",
+          "geo_address_info": {
+            "city": "Timișoara",
+            "address": "Str. Example 1",
+            "full_address": "Str. Example 1, Timișoara",
+            "place_coordinate": {
+              "latitude": 45.7489,
+              "longitude": 21.2087
+            },
+            "localized": {
+              "ro": {
+                "full_address": "Str. Example 1, Timișoara"
+              }
+            }
+          }
+        },
+        "calendar": {
+          "name": "Indie TM"
+        },
+        "hosts": [
+          {
+            "name": "Host One",
+            "avatar_url": "https://example.com/host-one.png"
+          }
+        ]
+      },
+      {
+        "event": {
+          "api_id": "evt-cal-bucharest",
+          "name": "Bucharest Event",
+          "start_at": "2099-12-01T18:00:00.000Z",
+          "url": "https://luma.com/bucharest-event",
+          "geo_address_info": {
+            "city": "Bucharest",
+            "address": "Str. Bucharest 1"
+          }
+        },
+        "calendar": {
+          "name": "Indie TM"
+        }
+      },
+      {
+        "event": {
+          "api_id": "evt-cal-past",
+          "name": "Past Event",
+          "start_at": "2020-01-01T18:00:00.000Z",
+          "geo_address_info": {
+            "city": "Timișoara",
+            "address": "Str. Old 1"
+          }
+        }
+      },
+      {
+        "event": {
+          "api_id": "evt-cal-no-start",
+          "name": "Event Without Date",
+          "geo_address_info": {
+            "city": "Timișoara"
+          }
+        }
+      }
+    ]
+  }
+}
