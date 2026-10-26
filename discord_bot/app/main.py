@@ -56,7 +56,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await client.aclose()
 
     app = FastAPI(
-        title="Scraper API",
+        title="Discord Bot Backend",
         version="0.1.0",
         lifespan=lifespan,
     )
@@ -65,7 +65,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/")
     async def root() -> dict:
         return {
-            "service": "scraper-api",
+            "service": "discord-bot-backend",
             "docs": "/docs",
             "health": "/healthz",
         }

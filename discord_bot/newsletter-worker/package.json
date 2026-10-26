@@ -4,8 +4,10 @@
   "private": true,
   "scripts": {
     "deploy": "uv run --env-file .env.uv pywrangler deploy",
+    "deploy:dry": "uv run --env-file .env.uv pywrangler deploy --dry-run",
     "dev": "uv run --env-file .env.uv pywrangler dev",
-    "start": "uv run --env-file .env.uv pywrangler dev"
+    "start": "uv run --env-file .env.uv pywrangler dev",
+    "tail": "npx wrangler tail"
   },
   "devDependencies": {
     "wrangler": "^4.149.0"

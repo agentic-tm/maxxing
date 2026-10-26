@@ -3,6 +3,7 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .env
+.env.production
 data/
 more_upcoming_events.py
 timjs_indietm.py

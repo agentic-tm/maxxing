@@ -326,7 +326,7 @@ def cmd_events_list(args: argparse.Namespace, settings: Settings) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m app.cli",
-        description="Local scraper CLI",
+        description="Local backend CLI",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 

@@ -1,5 +1,5 @@
 [project]
-name = "scraper"
+name = "discord-bot-backend"
 version = "0.1.0"
 description = "Timișoara tech events and newsletter processing"
 requires-python = ">=3.12"

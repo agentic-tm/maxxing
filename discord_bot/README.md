@@ -1,4 +1,4 @@
-# Scraper
+# Discord Bot Backend
 
 Timișoara tech events and newsletter processing.
 
@@ -135,6 +135,106 @@ The API must be running at `http://127.0.0.1:8000` (the URL in `.dev.vars`). If
 workerd cannot reach the host loopback, point `INGEST_URL` at the machine's LAN
 address.
 
+## Containerized local run
+
+`compose.yaml` is the development Compose file. It builds the image, publishes
+the API on `127.0.0.1:8000`, and keeps SQLite in a named volume.
+
+```bash
+cp .env.example .env
+docker compose up --build
+```
+
+The API is at `http://127.0.0.1:8000` (`/healthz`). If 8000 is already in use,
+set `API_PORT=8001` for the Compose command and use that port instead.
+`docker compose down` stops it; `docker compose down -v` also removes the
+development database.
+
+## Production
+
+The production Compose file is host-specific and is not checked in. It should
+reference the image built from this repo, the host's env file, a persistent
+volume mounted at `/data`, and the host's reverse proxy network and labels. The
+checked-in `compose.yaml` is for local development only.
+
+The service is intentionally single-instance: SQLite in WAL mode and the
+in-process email processor both assume one writer. Do not add `--workers` or
+scale the service.
+
+### Build
+
+```bash
+docker build -t discord-bot-backend:<sha> -t discord-bot-backend:latest .
+```
+
+The image is local by default. If you deploy through a registry, tag and push it
+and reference that tag in the host Compose file.
+
+### Host prerequisites
+
+- Docker Engine with Compose v2
+- a production Compose file on the host (not in this repo)
+- a TLS-terminating reverse proxy
+- an env file on the host with `INGEST_TOKEN`, `AI_*`, `ALLOWED_SENDERS`, and
+  `DATABASE_PATH=/data/app.db`; `.env.production.example` is a template
+
+### Expected endpoints
+
+- public: `https://in.agentic.tm` (`/healthz`; API under `/api/v1`)
+- Worker ingest URL: `https://in.agentic.tm/api/v1/ingest/emails`
+
+FastAPI also exposes `/docs` and `/openapi.json` publicly. Block them at the
+proxy if the schema should not be discoverable.
+
+### Boot persistence
+
+The unit is host-specific, so it is not checked in. Install it as
+`/etc/systemd/system/docker-compose-discord-bot-backend.service`, point
+`WorkingDirectory` at the directory containing the production Compose file, and
+enable it:
+
+```ini
+[Unit]
+Description=Discord Bot Backend (Docker Compose)
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/srv/discord-bot-backend
+ExecStart=/usr/bin/docker compose up -d
+ExecStop=/usr/bin/docker compose down
+TimeoutStartSec=120
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+### Updating
+
+Build a new image from the checkout:
+
+```bash
+git fetch
+git checkout <sha>
+docker build -t discord-bot-backend:<sha> -t discord-bot-backend:latest .
+```
+
+Then, from the directory containing the production Compose file:
+
+```bash
+docker compose up -d
+```
+
+There are no migration steps; the app creates and updates its SQLite schema at
+startup.
+
+Backups are not configured yet. The production Compose file should mount a
+persistent volume at `/data`; add a `sqlite3.backup()` job for `app.db` before
+treating the data as disposable.
+
 ## Events
 
 The event pipeline fetches the configured Luma calendars and the Banat IT hosted
@@ -177,13 +277,14 @@ The posted endpoint is idempotent, so retries do not overwrite the original
 ### Scheduling
 
 Scheduling is external; do not run a cron loop inside FastAPI. For example, a
-systemd timer every six hours:
+systemd timer every six hours (adjust `WorkingDirectory` to your production
+Compose directory and the service name if needed):
 
 ```ini
 [Service]
 Type=oneshot
-WorkingDirectory=/opt/scraper
-ExecStart=/usr/bin/docker compose run --rm app python -m app.cli events-sync
+WorkingDirectory=/srv/discord-bot-backend
+ExecStart=/usr/bin/docker compose run --rm api python -m app.cli events-sync
 ```
 
 ```ini
