@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -34,15 +35,13 @@ def fixed_now() -> datetime:
     return datetime(2026, 10, 22, tzinfo=BUCHAREST_TZ)
 
 
-def make_db(tmp_path: Path) -> Database:
-    db = Database(tmp_path / "events.db")
-    db.initialize()
-    return db
+def make_db(_tmp_path: Path | None = None) -> Database:
+    return Database(os.environ["TEST_DATABASE_URL"])
 
 
-def make_settings(tmp_path: Path) -> Settings:
+def make_settings(_tmp_path: Path | None = None) -> Settings:
     return Settings(
-        database_path=tmp_path / "events.db",
+        database_url=os.environ["TEST_DATABASE_URL"],
         ai_mode="mock",
         disable_processor=True,
         event_sync_timeout_seconds=1,

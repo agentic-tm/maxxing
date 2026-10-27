@@ -2,13 +2,16 @@
 
 Timișoara tech events and newsletter processing.
 
+The app uses a PostgreSQL database. The schema is managed by Alembic and
+migrated automatically when the API or CLI starts.
+
 The app currently provides two pipelines:
 
 ```
 Inbound email
   → Cloudflare Worker (newsletter-worker)
   → POST /api/v1/ingest/emails (raw MIME + metadata)
-  → SQLite queue
+  → PostgreSQL queue
   → MIME parsing + link extraction
   → OpenAI-compatible summarization
   → stored digest with validated links
@@ -16,7 +19,7 @@ Inbound email
 Luma calendars / profiles
   → app/services/events
   → normalize + filter future Timișoara events
-  → SQLite events table
+  → PostgreSQL events table
   → API / CLI for the future bot
 ```
 
@@ -27,7 +30,9 @@ CLI for the future bot to consume.
 
 ```bash
 cp .env.example .env
+docker compose up -d postgres
 uv sync
+uv run alembic upgrade head
 
 # Send a fixture through the full pipeline using the mock AI client.
 uv run python -m app.cli ingest newsletter-worker/test-email.eml
@@ -37,10 +42,13 @@ uv run python -m app.cli latest
 uv run python -m app.cli list
 uv run python -m app.cli status 1
 
-# Fetch upcoming Luma events into SQLite.
+# Fetch upcoming Luma events into PostgreSQL.
 uv run python -m app.cli events-sync
 uv run python -m app.cli events-list
 ```
+
+The CLI and the API run `alembic upgrade head` on startup, so the explicit
+migration command is optional once the database is reachable.
 
 The mock AI mode is deterministic and makes no network calls. It exists so the
 pipeline can be tested locally without API credentials.
@@ -62,7 +70,8 @@ for providers that do not support `response_format`.
 
 ## API
 
-Run the service:
+Run the service after PostgreSQL is reachable (start the Compose database or
+point `DATABASE_URL` at another instance); startup runs the migrations:
 
 ```bash
 uv run uvicorn app.main:app --reload
@@ -103,7 +112,7 @@ Useful routes:
 | `GET` | `/api/v1/events/{id}` | Fetch one event |
 | `POST` | `/api/v1/events/{id}/posted` | Mark an event as posted by the bot |
 | `GET` | `/api/v1/events/sync/runs` | Recent sync runs |
-| `GET` | `/healthz` | Health and queue counts |
+| `GET` | `/healthz` | Health, build version, and queue counts |
 
 Ingest is idempotent on `Message-ID`; duplicates are reported but not reprocessed.
 Each email produces its own digest, even when several are posted in one request.
@@ -137,8 +146,10 @@ address.
 
 ## Containerized local run
 
-`compose.yaml` is the development Compose file. It builds the image, publishes
-the API on `127.0.0.1:8000`, and keeps SQLite in a named volume.
+`compose.yaml` is the development Compose file. It starts PostgreSQL, builds the
+API image, publishes the API on `127.0.0.1:8000`, and keeps the development
+database in a named volume. The API waits for PostgreSQL and runs migrations on
+startup.
 
 ```bash
 cp .env.example .env
@@ -146,41 +157,84 @@ docker compose up --build
 ```
 
 The API is at `http://127.0.0.1:8000` (`/healthz`). If 8000 is already in use,
-set `API_PORT=8001` for the Compose command and use that port instead.
-`docker compose down` stops it; `docker compose down -v` also removes the
-development database.
+set `API_PORT=8001` for the Compose command and use that port instead. The
+development database is published on `127.0.0.1:5433`; set `POSTGRES_PORT` if
+that port is also busy. `docker compose down` stops it; `docker compose down -v`
+also removes the development database.
 
 ## Production
 
 The production Compose file is host-specific and is not checked in. It should
-reference the image built from this repo, the host's env file, a persistent
-volume mounted at `/data`, and the host's reverse proxy network and labels. The
-checked-in `compose.yaml` is for local development only.
+reference the image built from this repo, the host's env file, and the host's
+reverse proxy network and labels. PostgreSQL is an external service on the
+host; do not start a database container inside the app's Compose project.
+Set `pull_policy: never` in that Compose file: the image is loaded from a local
+archive, not pulled from a registry.
 
-The service is intentionally single-instance: SQLite in WAL mode and the
-in-process email processor both assume one writer. Do not add `--workers` or
-scale the service.
+The service is intentionally single-instance: the in-process email processor
+assumes one worker. PostgreSQL can accept multiple clients, but do not add
+`--workers` or scale the API.
 
-### Build
+### Build and ship
+
+Build a commit-tagged image on the build machine:
 
 ```bash
-docker build -t discord-bot-backend:<sha> -t discord-bot-backend:latest .
+SHA=$(git rev-parse --short HEAD)
+docker build \
+  --platform=linux/amd64 \
+  --build-arg GIT_SHA="$SHA" \
+  -t discord-bot-backend:"$SHA" \
+  -t discord-bot-backend:latest .
 ```
 
-The image is local by default. If you deploy through a registry, tag and push it
-and reference that tag in the host Compose file.
+Ship it by file transfer; the production image name is a local tag, not a
+registry push:
+
+```bash
+TARBALL=/tmp/discord-bot-backend-"$SHA".tar.gz
+docker save discord-bot-backend:"$SHA" discord-bot-backend:latest | gzip > "$TARBALL"
+scp "$TARBALL" user@host:"$TARBALL"
+ssh user@host "gunzip -c '$TARBALL' | docker load && rm -f '$TARBALL'"
+```
+
+The host Compose file must use the same image name with the `:latest` tag.
+`GIT_SHA` is baked into the image and returned by `/healthz` as `version`, so
+the deploy can verify which commit is running.
 
 ### Host prerequisites
 
 - Docker Engine with Compose v2
 - a production Compose file on the host (not in this repo)
 - a TLS-terminating reverse proxy
-- an env file on the host with `INGEST_TOKEN`, `AI_*`, `ALLOWED_SENDERS`, and
-  `DATABASE_PATH=/data/app.db`; `.env.production.example` is a template
+- the host's shared PostgreSQL instance, with a database and role dedicated to
+  this service
+- an env file on the host with `DATABASE_URL`, `INGEST_TOKEN`, `AI_*`, and
+  `ALLOWED_SENDERS`; `.env.production.example` is a template
+- on the build machine: Docker, `uv` for tests, and SSH access to the host
+
+### Database
+
+Create the database and role once on the shared PostgreSQL instance:
+
+```sql
+CREATE ROLE discord_bot LOGIN PASSWORD '...';
+CREATE DATABASE discord_bot OWNER discord_bot;
+```
+
+Then point the host env file at it:
+
+```dotenv
+DATABASE_URL=postgresql://discord_bot:...@postgres-host:5432/discord_bot
+```
+
+The API runs `alembic upgrade head` at startup. There is no database file or
+`/data` volume in the application container.
 
 ### Expected endpoints
 
-- public: `https://in.agentic.tm` (`/healthz`; API under `/api/v1`)
+- public: `https://in.agentic.tm` (`/healthz` includes the build version; API
+  under `/api/v1`)
 - Worker ingest URL: `https://in.agentic.tm/api/v1/ingest/emails`
 
 FastAPI also exposes `/docs` and `/openapi.json` publicly. Block them at the
@@ -214,26 +268,38 @@ WantedBy=multi-user.target
 
 ### Updating
 
-Build a new image from the checkout:
+Build and ship a new image as described above, then, from the directory
+containing the production Compose file:
 
 ```bash
-git fetch
-git checkout <sha>
-docker build -t discord-bot-backend:<sha> -t discord-bot-backend:latest .
+docker compose up -d --no-deps --force-recreate --pull never api
 ```
 
-Then, from the directory containing the production Compose file:
+Wait for `https://in.agentic.tm/healthz` to report the new `version`. The
+previous `:<sha>` image remains on the host.
+
+Migrations run when the API starts. For a controlled upgrade, run them in a
+one-off container before recreating the API:
 
 ```bash
-docker compose up -d
+docker compose run --rm api alembic upgrade head
+docker compose up -d --no-deps --force-recreate --pull never api
 ```
 
-There are no migration steps; the app creates and updates its SQLite schema at
-startup.
+Rollback by retagging an older image:
 
-Backups are not configured yet. The production Compose file should mount a
-persistent volume at `/data`; add a `sqlite3.backup()` job for `app.db` before
-treating the data as disposable.
+```bash
+ssh user@host "docker tag discord-bot-backend:<previous-sha> discord-bot-backend:latest && cd /srv/discord-bot-backend && docker compose up -d --no-deps --force-recreate --pull never api"
+```
+
+Backups are not configured yet. Add a scheduled `pg_dump` for the dedicated
+`discord_bot` database before treating the data as disposable. Do not copy a
+running PostgreSQL data directory.
+
+## CI/CD
+
+CI/CD is not configured yet. Deploys are manual. The staged plan is in
+[docs/ci-cd-plan.md](docs/ci-cd-plan.md).
 
 ## Events
 
@@ -308,7 +374,8 @@ See `.env.example` for all settings. Important ones:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DATABASE_PATH` | `./data/app.db` | SQLite file |
+| `DATABASE_URL` | `postgresql://discord_bot:discord_bot@localhost:5432/discord_bot` | PostgreSQL connection string |
+| `APP_VERSION` | `dev` | Build version reported by `/healthz`; set by the image build |
 | `INGEST_TOKEN` | `dev-ingest-token` | Bearer token for ingest/read routes |
 | `ALLOWED_SENDERS` | `*` | Comma-separated addresses/domains; `*` allows all |
 | `AI_MODE` | `mock` | `mock` or `live` |
@@ -325,8 +392,8 @@ See `.env.example` for all settings. Important ones:
 For forwarded newsletters, the allowlist checks the **envelope sender** — usually
 the account doing the forwarding, not the newsletter's original `From` header.
 
-Raw MIME is retained indefinitely in SQLite, as requested. There is no retention
-cleanup job yet.
+Raw MIME is retained indefinitely in PostgreSQL, as requested. There is no
+retention cleanup job yet.
 
 ## Tests
 
@@ -334,8 +401,9 @@ cleanup job yet.
 uv run pytest
 ```
 
-The normal suite uses the mock AI client and never makes live network calls. It
-covers MIME parsing (including Gmail forwarding), link extraction and
+The suite starts a disposable PostgreSQL container through Testcontainers, so
+Docker must be running. It uses the mock AI client and never makes live network
+calls. It covers MIME parsing (including Gmail forwarding), link extraction and
 canonicalization, ingest auth/idempotency, batching, reprocessing, allowlisting,
 the mock digest pipeline, Luma normalization, event upserts, partial source
 failures, sync overlap, and the event API.
@@ -370,11 +438,13 @@ extraction.
 app/
   main.py              FastAPI app and lifespan
   config.py            environment settings
-  db.py                SQLite schema and queries
+  db.py                PostgreSQL queries and Alembic startup
   cli.py               email + event commands
   api/                 ingest, digest, email, and event routes
   ai/                  OpenAI-compatible client, schemas, prompts
   services/            email parser, link extraction, digest, processor, events
+migrations/            Alembic migration scripts
+alembic.ini            Alembic configuration
 newsletter-worker/     Cloudflare Python Worker that forwards raw MIME
 scraper/               legacy Luma event scripts (unchanged)
 tests/                 pytest suite and Luma fixtures

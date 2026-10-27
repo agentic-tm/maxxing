@@ -2,10 +2,8 @@ from __future__ import annotations
 
 import re
 from functools import lru_cache
-from pathlib import Path
 from typing import Literal
 
-from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -25,7 +23,11 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    database_path: Path = Path("./data/app.db")
+    database_url: str = (
+        "postgresql://discord_bot:discord_bot@localhost:5432/discord_bot"
+    )
+
+    app_version: str = "dev"
 
     ingest_token: str = "dev-ingest-token"
     allowed_senders: str = "*"
@@ -50,13 +52,6 @@ class Settings(BaseSettings):
     event_sync_stale_seconds: int = 600
 
     log_level: str = "INFO"
-
-    @field_validator("database_path", mode="before")
-    @classmethod
-    def _expand_database_path(cls, value: object) -> object:
-        if isinstance(value, str):
-            return Path(value).expanduser()
-        return value
 
     @property
     def allowed_senders_set(self) -> set[str]:

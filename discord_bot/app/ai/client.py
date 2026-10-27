@@ -13,41 +13,9 @@ from pydantic import ValidationError
 from app.ai.prompts import SYSTEM_PROMPT, build_user_prompt
 from app.ai.schemas import AIResult, DigestDraft, DigestRequest, NewsItemDraft
 from app.config import Settings
+from app.services.links import is_low_value_link
 
 logger = logging.getLogger(__name__)
-
-LOW_VALUE_LABELS = (
-    "unsubscribe",
-    "view in browser",
-    "view online",
-    "read in app",
-    "subscribe",
-    "privacy policy",
-    "manage preferences",
-    "update preferences",
-    "sign in",
-    "log in",
-    "advertise",
-    "share",
-    "restack",
-    "comment",
-    "like",
-)
-LOW_VALUE_URL_PARTS = (
-    "unsubscribe",
-    "/preferences",
-    "/privacy",
-    "/login",
-    "/signin",
-    "/account",
-    "action=post-comment",
-    "action=share",
-    "action=restack",
-    "submitlike",
-    "inbox=true",
-    "redirect=app-store",
-    "/redirect/2/",
-)
 
 
 class AIError(RuntimeError):
@@ -80,7 +48,7 @@ class MockAIClient:
         for link in request.links:
             if len(items) >= request.max_items:
                 break
-            if self._is_low_value(link.url, link.text):
+            if is_low_value_link(link.url, link.text):
                 continue
 
             title = link.text.strip() or link.url
@@ -99,14 +67,6 @@ class MockAIClient:
             draft=DigestDraft(overview=overview[:2000], items=items),
             model=self.name,
         )
-
-    @staticmethod
-    def _is_low_value(url: str, label: str) -> bool:
-        lowered_label = (label or "").lower()
-        if any(part in lowered_label for part in LOW_VALUE_LABELS):
-            return True
-        lowered_url = url.lower()
-        return any(part in lowered_url for part in LOW_VALUE_URL_PARTS)
 
     @staticmethod
     def _find_context(text: str, url: str, label: str) -> str | None:

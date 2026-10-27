@@ -20,7 +20,7 @@ persisted post and published to Discord.
 | App / API | Parses email, stores news items, runs all AI work, persists rounds, votes, posts |
 | Discord bot | Posts candidate messages, collects reactions, posts the final message |
 | Weekly cron | Triggers round preparation through the API |
-| SQLite | Source of truth for news items, curation rounds, votes, and posts |
+| PostgreSQL | Source of truth for news items, curation rounds, votes, and posts |
 
 All AI processing stays in the app service. The bot must not need an AI key,
 prompts, embeddings, or ranking logic.

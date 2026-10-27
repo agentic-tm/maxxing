@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 
 from fastapi.testclient import TestClient
 
@@ -17,6 +18,7 @@ def test_health(client):
     response = client.get("/healthz")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
+    assert response.json()["version"] == "test"
 
 
 def test_ingest_requires_bearer_token(client):
@@ -107,9 +109,9 @@ def test_duplicate_message_id_is_ignored(client, auth_headers):
     )
 
 
-def test_allowlist_rejects_unknown_sender(tmp_path):
+def test_allowlist_rejects_unknown_sender():
     settings = Settings(
-        database_path=tmp_path / "allowlist.db",
+        database_url=os.environ["TEST_DATABASE_URL"],
         ingest_token="test-token",
         allowed_senders="allowed@example.com",
         ai_mode="mock",

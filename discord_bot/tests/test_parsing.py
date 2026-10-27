@@ -40,9 +40,24 @@ def test_extract_links_from_forwarded_newsletter():
     links = extract_link_candidates(parsed.html, parsed.text)
 
     assert links
-    assert len(links) <= 80
+    assert 80 < len(links) <= 500
     assert all(link.url.startswith(("http://", "https://")) for link in links)
     assert [link.index for link in links] == list(range(1, len(links) + 1))
+
+
+def test_extract_links_filters_low_value_links():
+    html = """
+    <p>
+      <a href="https://example.com/story">Read the story</a>
+      <a href="https://example.com/unsubscribe">Unsubscribe</a>
+      <a href="https://example.com/post?action=share">Share</a>
+      <a href="https://substack.com/app-link/post?post_id=1">post</a>
+      <a href="https://x.com/someone">@someone</a>
+    </p>
+    """
+    links = extract_link_candidates(html, "")
+
+    assert [link.url for link in links] == ["https://example.com/story"]
 
 
 def test_canonicalize_url_removes_tracking_and_fragment():

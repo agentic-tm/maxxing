@@ -47,7 +47,7 @@ def _print_digest(digest: dict) -> None:
 def _build_processor(
     settings: Settings,
 ) -> tuple[Database, Processor, object]:
-    db = Database(settings.database_path)
+    db = Database(settings.database_url)
     db.initialize()
     client = build_ai_client(settings)
     service = DigestService(
@@ -150,7 +150,7 @@ def cmd_process(args: argparse.Namespace, settings: Settings) -> int:
 
 
 def cmd_reprocess(args: argparse.Namespace, settings: Settings) -> int:
-    db = Database(settings.database_path)
+    db = Database(settings.database_url)
     db.initialize()
     if db.get_email(args.email_id) is None:
         print(f"Email {args.email_id} not found.", file=sys.stderr)
@@ -185,7 +185,7 @@ def cmd_reprocess(args: argparse.Namespace, settings: Settings) -> int:
 
 
 def cmd_latest(args: argparse.Namespace, settings: Settings) -> int:
-    db = Database(settings.database_path)
+    db = Database(settings.database_url)
     db.initialize()
     digests = db.list_digests(limit=1)
     if not digests:
@@ -205,7 +205,7 @@ def cmd_latest(args: argparse.Namespace, settings: Settings) -> int:
 
 
 def cmd_status(args: argparse.Namespace, settings: Settings) -> int:
-    db = Database(settings.database_path)
+    db = Database(settings.database_url)
     db.initialize()
     email = db.get_email(args.email_id)
     if email is None:
@@ -227,7 +227,7 @@ def cmd_status(args: argparse.Namespace, settings: Settings) -> int:
 
 
 def cmd_list(args: argparse.Namespace, settings: Settings) -> int:
-    db = Database(settings.database_path)
+    db = Database(settings.database_url)
     db.initialize()
     items = db.list_digests(limit=args.limit)
     if args.json:
@@ -245,7 +245,7 @@ def cmd_list(args: argparse.Namespace, settings: Settings) -> int:
 
 
 def cmd_events_sync(args: argparse.Namespace, settings: Settings) -> int:
-    db = Database(settings.database_path)
+    db = Database(settings.database_url)
     db.initialize()
 
     try:
@@ -288,7 +288,7 @@ def cmd_events_sync(args: argparse.Namespace, settings: Settings) -> int:
 
 
 def cmd_events_list(args: argparse.Namespace, settings: Settings) -> int:
-    db = Database(settings.database_path)
+    db = Database(settings.database_url)
     db.initialize()
     items, total = db.list_events(
         limit=args.limit,

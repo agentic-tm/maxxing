@@ -24,7 +24,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        db = Database(settings.database_path)
+        db = Database(settings.database_url)
         db.initialize()
         interrupted = db.requeue_interrupted()
         if interrupted:
@@ -74,6 +74,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def healthz(request: Request) -> dict:
         return {
             "status": "ok",
+            "version": request.app.state.settings.app_version,
             "queue": request.app.state.db.count_by_status(),
             "processor_running": request.app.state.processor.running,
         }
