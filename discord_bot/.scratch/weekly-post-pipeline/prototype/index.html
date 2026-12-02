@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weekly Post prototype</title>
+<style>
+  :root {
+    --bg: #1e1f22;
+    --sidebar: #2b2d31;
+    --channel: #313338;
+    --text: #dbdee1;
+    --muted: #949ba4;
+    --line: #3f4147;
+    --embed: #2b2d31;
+    --blurple: #5865f2;
+    --green: #23a55a;
+    --red: #f23f43;
+    --yellow: #f0b232;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Noto Sans", "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  .app { display: flex; min-height: 100vh; }
+  .sidebar {
+    width: 270px;
+    background: var(--sidebar);
+    padding: 16px;
+    border-right: 1px solid #1a1b1e;
+    flex: 0 0 270px;
+  }
+  .brand { font-weight: 700; margin-bottom: 4px; }
+  .brand-sub { color: var(--muted); font-size: 11px; line-height: 1.4; margin-bottom: 18px; }
+  .group-title {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    color: var(--muted);
+    margin: 16px 0 6px;
+  }
+  button.nav {
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    color: var(--text);
+    border: 0;
+    padding: 8px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 13px;
+  }
+  button.nav:hover { background: #35373c; }
+  button.nav.active { background: #404249; color: #fff; }
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .channel-header {
+    height: 48px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 16px;
+    border-bottom: 1px solid #26272b;
+    font-weight: 600;
+    background: var(--channel);
+  }
+  .channel-header .hash { color: var(--muted); font-size: 20px; }
+  .content { padding: 24px; overflow: auto; }
+  .variant-head { max-width: 920px; margin-bottom: 14px; }
+  .variant-head h1 { font-size: 20px; margin: 0 0 6px; }
+  .variant-head p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+  .flow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin: 12px 0 18px;
+    max-width: 920px;
+  }
+  .flow .chip {
+    background: #2b2d31;
+    border: 1px solid var(--line);
+    padding: 6px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .flow .chip.active { border-color: var(--blurple); color: #fff; }
+  .flow .chip.danger { border-color: var(--red); color: #ffb3b5; }
+  .flow .chip.good { border-color: var(--green); color: #b7f7c8; }
+  .flow .arrow { color: var(--muted); font-size: 12px; }
+  .discord {
+    max-width: 920px;
+    background: var(--channel);
+    border: 1px solid #26272b;
+    border-radius: 8px;
+    padding: 16px;
+  }
+  .message { display: flex; gap: 12px; }
+  .avatar {
+    width: 40px; height: 40px; border-radius: 50%;
+    background: linear-gradient(135deg, #5865f2, #eb459e);
+    flex: 0 0 40px;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 700; color: #fff; font-size: 12px;
+  }
+  .message-body { min-width: 0; flex: 1; }
+  .message-head { display: flex; gap: 8px; align-items: baseline; margin-bottom: 4px; flex-wrap: wrap; }
+  .username { font-weight: 600; color: #f2f3f5; }
+  .bot-tag { background: var(--blurple); color: #fff; font-size: 10px; padding: 1px 4px; border-radius: 3px; }
+  .timestamp { color: var(--muted); font-size: 11px; }
+  .message-text { font-size: 14px; line-height: 1.45; white-space: pre-wrap; margin-bottom: 8px; }
+  .embed {
+    background: var(--embed);
+    border-left: 4px solid var(--blurple);
+    border-radius: 4px;
+    padding: 10px 12px;
+    margin: 8px 0;
+  }
+  .embed.green { border-left-color: var(--green); }
+  .embed.red { border-left-color: var(--red); }
+  .embed h3 { margin: 0 0 4px; font-size: 14px; color: #fff; }
+  .embed h3 a { color: #00a8fc; text-decoration: none; }
+  .embed p { margin: 0; font-size: 13px; color: #c7ccd1; line-height: 1.4; }
+  .embed .footer { margin-top: 6px; font-size: 11px; color: var(--muted); }
+  .components { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .reactions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .reaction {
+    display: flex; align-items: center; gap: 6px;
+    background: #2b2d31; border: 1px solid var(--line);
+    border-radius: 6px; padding: 4px 8px; font-size: 13px;
+  }
+  .reaction.mine { border-color: var(--blurple); background: #3c4071; }
+  .reaction .count { color: var(--muted); font-size: 12px; }
+  .candidate-msg { margin-bottom: 12px; }
+  .select {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    background: #1e1f22; border: 1px solid #111214; border-radius: 4px;
+    padding: 10px 12px; color: var(--muted); font-size: 13px;
+  }
+  .select .chev { color: var(--muted); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn {
+    border: 0; border-radius: 4px; padding: 8px 12px;
+    font-size: 13px; font-weight: 500; color: #fff; cursor: pointer;
+  }
+  .btn.secondary { background: #4e5058; }
+  .btn.blurple { background: var(--blurple); }
+  .btn.green { background: var(--green); }
+  .btn.red { background: var(--red); }
+  .btn.ghost { background: transparent; border: 1px solid var(--line); }
+  .ephemeral {
+    border-left: 3px solid var(--blurple);
+    background: #2b2d31;
+    padding: 8px 10px;
+    margin-top: 10px;
+    font-size: 12px;
+    color: #b5bac1;
+  }
+  .note {
+    max-width: 920px;
+    margin-top: 16px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .note .card {
+    background: #2b2d31;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 12px;
+  }
+  .note h4 { margin: 0 0 6px; font-size: 13px; }
+  .note p, .note li { font-size: 13px; color: #b5bac1; line-height: 1.45; }
+  .note ul { margin: 0; padding-left: 18px; }
+  .note .verdict { border-color: #5865f2; }
+  .tag {
+    display: inline-block; font-size: 11px; padding: 2px 6px;
+    border-radius: 999px; background: #3f4147; color: #dbdee1; margin-right: 4px;
+  }
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0,0,0,.55);
+    display: flex; align-items: center; justify-content: center;
+    padding: 24px; z-index: 10;
+  }
+  .modal {
+    width: min(540px, 100%);
+    background: #313338;
+    border-radius: 8px;
+    box-shadow: 0 8px 30px rgba(0,0,0,.4);
+    overflow: hidden;
+  }
+  .modal-head { padding: 16px 16px 4px; font-size: 16px; font-weight: 600; }
+  .modal-sub { padding: 0 16px 12px; color: var(--muted); font-size: 12px; }
+  .modal-body {
+    padding: 0 16px 8px;
+    display: flex; flex-direction: column; gap: 10px;
+    max-height: 60vh; overflow: auto;
+  }
+  .field { background: #1e1f22; border-radius: 4px; padding: 8px 10px; }
+  .field label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .field .fake-select { display: flex; justify-content: space-between; font-size: 13px; color: #dbdee1; }
+  .modal-foot { padding: 12px 16px 16px; display: flex; justify-content: flex-end; gap: 8px; }
+  .legend { max-width: 920px; margin-top: 12px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .legend strong { color: var(--text); }
+  @media (max-width: 900px) {
+    .app { flex-direction: column; }
+    .sidebar { width: auto; flex-basis: auto; }
+    .note { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">Weekly Post prototype</div>
+    <div class="brand-sub">Throwaway UI for the Wayfinder decisions. Not production code.</div>
+
+    <div class="group-title">Cancel / reopen</div>
+    <button class="nav" data-view="cancel-terminal">Terminal cancel</button>
+    <button class="nav" data-view="cancel-reopen-review">Reopen from review</button>
+    <button class="nav" data-view="cancel-clone">Cancel and clone</button>
+    <button class="nav" data-view="cancel-reopen-publish">Reopen until publish</button>
+
+    <div class="group-title">Voting model</div>
+    <button class="nav" data-view="vote-pick5">Pick up to 5</button>
+    <button class="nav" data-view="vote-keep-ignore">Keep or ignore each</button>
+    <button class="nav" data-view="vote-grade">1-5 grade each</button>
+    <button class="nav" data-view="vote-grade-reactions">1-5 grade with reactions</button>
+    <button class="nav" data-view="vote-rank">Rank all 10</button>
+    <button class="nav" data-view="vote-ai-veto">AI picks, humans veto</button>
+
+    <div class="group-title">Edge cases</div>
+    <button class="nav" data-view="short-week">Short week</button>
+    <button class="nav" data-view="zero-week">Zero-item week</button>
+    <button class="nav" data-view="final-post">Final post</button>
+  </aside>
+
+  <main class="main">
+    <header class="channel-header"><span class="hash">#</span> weekly-curation</header>
+    <div class="content" id="content"></div>
+  </main>
+</div>
+
+<script>
+const candidates = [
+  { n: 1, title: "New AI lab opens at Politehnica", desc: "The university launched an applied machine learning lab with partners from the local automotive sector.", source: "Banat IT", date: "Nov 24" },
+  { n: 2, title: "Indie game studio raises 2M EUR", desc: "A Timisoara studio closed a seed round to expand its narrative games team and open a second office.", source: "Startup TM", date: "Nov 23" },
+  { n: 3, title: "City opens e-government portal", desc: "Residents can submit permits and track requests online. The portal launches with 12 services.", source: "Primaria TM", date: "Nov 22" },
+  { n: 4, title: "Dev conference announces speakers", desc: "The annual developer conference added talks on Rust, platform engineering, and local-first software.", source: "TM Devs", date: "Nov 21" },
+  { n: 5, title: "Robotics team wins national contest", desc: "A student team took first place with an autonomous warehouse robot and qualified for the European finals.", source: "UPT", date: "Nov 20" },
+  { n: 6, title: "New co-working space in Fabric", desc: "The 1,200 sqm space adds 80 desks, four meeting rooms, and a small event hall for meetups.", source: "Fabric Hub", date: "Nov 19" },
+  { n: 7, title: "Open-source project reaches 5k stars", desc: "A local maintainer's PostgreSQL migration tool crossed 5,000 GitHub stars after a major release.", source: "GitHub", date: "Nov 18" },
+  { n: 8, title: "Venture fund backs climate startups", desc: "A regional fund launched a 15M EUR program for early-stage climate and energy companies.", source: "Climate TM", date: "Nov 17" },
+  { n: 9, title: "University launches cybersecurity course", desc: "The new master's program covers offensive security, incident response, and cloud security.", source: "UPT", date: "Nov 16" },
+  { n: 10, title: "Meetup group hits 2,000 members", desc: "The local Python meetup passed 2,000 members and announced a monthly workshop series.", source: "TM Python", date: "Nov 15" }
+];
+
+const selected = candidates.slice(0, 5);
+
+function flow(steps) {
+  return `<div class="flow">${steps.map((step, i) => {
+    const label = typeof step === "string" ? step : step.label;
+    const cls = typeof step === "string" ? "" : (step.tone || "");
+    return `${i ? '<span class="arrow">-></span>' : ""}<span class="chip ${cls}">${label}</span>`;
+  }).join("")}</div>`;
+}
+
+function embed(c, opts = {}) {
+  return `<div class="embed ${opts.tone || ""}">
+    <h3><a href="#">${c.n}. ${c.title}</a></h3>
+    <p>${c.desc}</p>
+    <div class="footer">${c.source} · ${c.date}${c.votes !== undefined ? " · Votes: " + c.votes : ""}${opts.footer ? " · " + opts.footer : ""}</div>
+  </div>`;
+}
+
+function candidateEmbeds(list) {
+  return list.map(c => embed(c)).join("");
+}
+
+function note(pros, cons, verdict) {
+  return `<div class="note">
+    <div class="card"><h4>Upside</h4><ul>${pros.map(p => `<li>${p}</li>`).join("")}</ul></div>
+    <div class="card"><h4>Cost</h4><ul>${cons.map(p => `<li>${p}</li>`).join("")}</ul></div>
+    <div class="card verdict" style="grid-column: 1 / -1"><h4>Read</h4><p>${verdict}</p></div>
+  </div>`;
+}
+
+function message(content, embedsHtml, componentsHtml, ephemeralHtml = "") {
+  return `<div class="discord">
+    <div class="message">
+      <div class="avatar">CB</div>
+      <div class="message-body">
+        <div class="message-head"><span class="username">Curation Bot</span><span class="bot-tag">BOT</span><span class="timestamp">Today at 18:00</span></div>
+        <div class="message-text">${content}</div>
+        ${embedsHtml}
+        ${componentsHtml ? `<div class="components">${componentsHtml}</div>` : ""}
+        ${ephemeralHtml}
+      </div>
+    </div>
+  </div>`;
+}
+
+function select(label, options, min, max) {
+  return `<div class="select"><span>${label}</span><span class="chev">${options} options · ${min}-${max} · v</span></div>`;
+}
+
+function reactionMessage(c, counts, mine) {
+  const emojis = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"];
+  return `<div class="discord candidate-msg">
+    <div class="message">
+      <div class="avatar">CB</div>
+      <div class="message-body">
+        <div class="message-head"><span class="username">Curation Bot</span><span class="bot-tag">BOT</span><span class="timestamp">Candidate ${c.n} of 10</span></div>
+        <div class="message-text"><strong>${c.n}. ${c.title}</strong></div>
+        <div class="embed"><p>${c.desc}</p><div class="footer">${c.source} · ${c.date}</div></div>
+        <div class="reactions">${emojis.map((emoji, i) => `<span class="reaction ${mine === i + 1 ? "mine" : ""}">${emoji}<span class="count">${counts[i]}</span></span>`).join("")}</div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function button(label, tone = "secondary") {
+  return `<button class="btn ${tone}">${label}</button>`;
+}
+
+function modal(title, sub, fields, footer) {
+  return `<div class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">${title}</div>
+      <div class="modal-sub">${sub}</div>
+      <div class="modal-body">${fields}</div>
+      <div class="modal-foot">${footer}</div>
+    </div>
+  </div>`;
+}
+
+function field(label, value) {
+  return `<div class="field"><label>${label}</label><div class="fake-select"><span>${value}</span><span>v</span></div></div>`;
+}
+
+const views = {
+  "cancel-terminal": {
+    title: "Terminal cancel",
+    subtitle: "Cancel is final. The Post keeps its items and history. A new Post starts clean.",
+    flow: flow(["collecting", "review", "cancelled", { label: "new collecting", tone: "good" }]),
+    body: message(
+      "Post #12 was cancelled by Tudor. 7 news items remain linked to the cancelled post.",
+      "",
+      `<div class="row">${button("Start next post", "blurple")}${button("View cancelled post", "ghost")}</div>`
+    ),
+    notes: note(
+      ["Simple state machine and audit trail.", "No stale votes or selections to clear.", "Body regeneration and publish retries still work in selected and ready."],
+      ["A mistaken cancel needs a new Post.", "Items stay attached to the cancelled Post.", "If items must move, the schema needs a reassignment rule."],
+      "Best default if cancellation is rare and history matters more than undo."
+    )
+  },
+  "cancel-reopen-review": {
+    title: "Reopen from review",
+    subtitle: "Review can return to collecting before any votes. The review message is removed and the shortlist is rebuilt.",
+    flow: flow(["collecting", "review", { label: "collecting (reopened)", tone: "active" }, "review"]),
+    body: message(
+      "Review for Post #12 was reopened. The candidate message was deleted and the shortlist will be regenerated.",
+      "",
+      `<div class="row">${button("Regenerate shortlist", "blurple")}${button("Cancel post", "red")}</div>`
+    ) + note(
+      ["Fixes a premature or bad shortlist before votes.", "Keeps the same Post and item links.", "No selection or body to clear yet."],
+      ["Must delete or edit the Discord review message.", "Any early votes are discarded.", "Curators can see a second review message and get confused."],
+      "Useful only if shortlist mistakes are common. More moving parts than terminal cancel."
+    ),
+    notes: ""
+  },
+  "cancel-clone": {
+    title: "Cancel and clone",
+    subtitle: "The old Post is cancelled and a new Post is created with the same items. History stays intact.",
+    flow: flow(["collecting", "review", { label: "cancelled", tone: "danger" }, { label: "new collecting (same items)", tone: "good" }]),
+    body: message(
+      "Post #12 was cancelled. Created Post #13 with the same 7 news items.",
+      "",
+      `<div class="row">${button("Open Post #13", "blurple")}${button("View Post #12", "ghost")}</div>`
+    ) + note(
+      ["Keeps the cancelled Post for audit.", "New Post starts with a clean review.", "No reopening logic."],
+      ["Items must be reassigned or copied.", "A strict one-Post-per-item constraint blocks a direct clone.", "Two Posts reference the same stories unless snapshots are copied."],
+      "Clean if you accept moving items to the new Post. It is not free with a unique news_item_id constraint."
+    ),
+    notes: ""
+  },
+  "cancel-reopen-publish": {
+    title: "Reopen until publish",
+    subtitle: "Any Post before publish can return to collecting. Votes, selection, and body are cleared.",
+    flow: flow(["collecting", "review", "selected", "ready", { label: "collecting (reset)", tone: "danger" }]),
+    body: message(
+      "Post #12 was reopened. 3 votes, 5 selections, and the generated body were cleared. The review message was deleted.",
+      "",
+      `<div class="row">${button("Start new review", "blurple")}${button("Cancel post", "red")}</div>`
+    ) + note(
+      ["Maximum flexibility for mistakes late in the week.", "One Post can be retried without creating a new one."],
+      ["Clears votes, selections, and body.", "Deletes or edits Discord messages.", "Risks duplicate posts and confused curators.", "Harder state machine and audit."],
+      "Only worth it if late mistakes are common. I would not ship this in v1."
+    ),
+    notes: ""
+  },
+  "vote-pick5": {
+    title: "Pick up to 5",
+    subtitle: "One ballot per curator. Select up to five of the 10 candidates. Leaving an item out is the ignore vote.",
+    flow: flow(["AI shortlist 10", "curators pick up to 5", "count inclusions", "top 5"]),
+    body: message(
+      "Week of 24-30 Nov. Pick up to 5. Deadline Sunday 20:00. 3 of 5 curators have voted.",
+      candidateEmbeds(candidates.map((c, i) => ({ ...c, votes: [4, 2, 3, 1, 5, 2, 3, 1, 2, 0][i] }))),
+      `${select("Select up to 5", 10, 1, 5)}<div class="row">${button("My picks", "secondary")}${button("Withdraw", "ghost")}</div>`,
+      `<div class="ephemeral">Only you can see this. Your ballot: 1, 3, 4, 7, 9. You can change it until the deadline.</div>`
+    ),
+    notes: note(
+      ["Clean single message and one control.", "Works on normal and short weeks.", "Latest ballot wins; easy to audit.", "Leaving an item out is the ignore vote."],
+      ["Up to five gives a weaker signal than exactly five.", "A curator can pick only one item, which may distort the tally.", "Ties need a rule, for example AI rank."],
+      "This matches your short-week choice. It is approval voting with a five-item cap, not a strict five-of-ten ballot."
+    )
+  },
+  "vote-keep-ignore": {
+    title: "Keep or ignore each",
+    subtitle: "Each curator marks items to ignore. Every item not ignored is kept, then the top five by keep count win.",
+    flow: flow(["AI shortlist 10", "curators mark ignore", "count keeps", "top 5"]),
+    body: message(
+      "Week of 24-30 Nov. Select the items to ignore. Everything else stays in the pool.",
+      candidateEmbeds(candidates),
+      `${select("Select items to ignore", 10, 0, 10)}<div class="row">${button("Submit", "blurple")}${button("My choices", "secondary")}</div>`,
+      `<div class="ephemeral">Only you can see this. Ignored: 2, 8. Kept: 1, 3, 4, 5, 6, 7, 9, 10.</div>`
+    ),
+    notes: note(
+      ["Explicit ignore vote.", "Works naturally for short weeks.", "No exactly-five constraint to break."],
+      ["A curator can keep any number, so the final top five still needs a tally.", "One select for ignore is less direct than five positive picks.", "A true per-item Keep/Ignore control needs two messages of five items, or a much heavier component layout."],
+      "Best if explicit ignore is the core action. The single-message version is really approval voting with an ignore label."
+    )
+  },
+  "vote-grade": {
+    title: "1-5 grade each",
+    subtitle: "Each curator rates every candidate. Rank by average grade, then vote count, then AI rank.",
+    flow: flow(["AI shortlist 10", "curators grade 1-5", "average + tie-break", "top 5"]),
+    body: message(
+      "Week of 24-30 Nov. Grade all 10 candidates from 1 to 5.",
+      candidateEmbeds(candidates.slice(0, 3)) + `<div class="legend">3 of 10 candidates shown here. The real review message would need the rest.</div>`,
+      `<div class="row">${button("Grade 10 candidates", "blurple")}</div>`
+    ) + modal(
+      "Grade candidates 1-5",
+      "Page 1 of 2. Discord modals allow five top-level components, so ten candidates need two pages.",
+      [field("Candidate 1", "New AI lab opens at Politehnica"), field("Grade", "Select 1-5"), field("Candidate 2", "Indie game studio raises 2M EUR"), field("Grade", "Select 1-5"), field("Candidate 3", "City opens e-government portal"), field("Grade", "Select 1-5")].join(""),
+      `${button("Cancel", "secondary")}${button("Next 5", "blurple")}`
+    ),
+    notes: note(
+      ["More nuance than a binary pick.", "Works for any number of candidates.", "Familiar scoring model."],
+      ["Ten ratings per curator.", "Two modal pages, or a long sequence of selects.", "Reactions are a poor fit for binding votes.", "More tie-break and audit complexity."],
+      "Only worth it if the difference between a 3 and a 4 is meaningful. For ten items, it is a lot of curator effort."
+    )
+  },
+  "vote-grade-reactions": {
+    title: "1-5 grade with reactions",
+    subtitle: "Ten separate candidate messages, each with five number reactions. Curators add one reaction per item.",
+    flow: flow(["AI shortlist 10", "10 messages + reactions", "average grade", "top 5"]),
+    body: reactionMessage(candidates[0], [2, 1, 4, 6, 3], 4)
+      + reactionMessage(candidates[1], [1, 3, 5, 4, 1], 3)
+      + reactionMessage(candidates[2], [0, 2, 3, 5, 2], 5)
+      + `<div class="legend">7 more candidate messages follow the same shape. The bot ignores its own reactions and any emoji outside 1-5.</div>`
+      + `<div class="discord"><div class="message"><div class="avatar">CB</div><div class="message-body"><div class="message-head"><span class="username">Curation Bot</span><span class="bot-tag">BOT</span><span class="timestamp">Tally</span></div><div class="message-text">After 4 curator ballots:</div><div class="embed"><h3>1. New AI lab opens at Politehnica</h3><p>Average 4.5 · 4 votes</p></div><div class="embed"><h3>2. Indie game studio raises 2M EUR</h3><p>Average 3.8 · 4 votes</p></div><div class="embed"><h3>3. City opens e-government portal</h3><p>Average 3.2 · 4 votes</p></div></div></div></div>`,
+    notes: note(
+      ["Familiar Discord interaction.", "No modal or select component to build.", "One reaction per candidate is easy to explain.", "Works with 10 separate candidate messages."],
+      ["Needs 10 messages, so 10 notifications unless sent silent.", "Reaction removal events do not include member data, so role checks need a fetch.", "Requires the guild message reactions intent.", "No ephemeral confirmation. Votes are public.", "The bot must reconcile reactions after downtime.", "A full ballot is 50 reaction events per curator.", "Changing a grade means removing one reaction and adding another."],
+      "Workable for a small trusted panel. It is heavier and less auditable than a select. Use it only if 1-5 nuance matters more than a clean ballot."
+    )
+  },
+  "vote-rank": {
+    title: "Rank all 10",
+    subtitle: "Each curator orders the candidates. Borda or instant runoff turns the rankings into a top five.",
+    flow: flow(["AI shortlist 10", "curators rank", "Borda / runoff", "top 5"]),
+    body: message(
+      "Week of 24-30 Nov. Rank the 10 candidates. The top five go to the final post.",
+      candidateEmbeds(candidates.slice(0, 3)) + `<div class="legend">3 of 10 candidates shown here. Ranking all 10 needs two modal pages or a custom component flow.</div>`,
+      `<div class="row">${button("Rank 10 candidates", "blurple")}</div>`
+    ) + modal(
+      "Rank candidates",
+      "Page 1 of 2. Each candidate needs a rank from 1 to 10.",
+      [field("Rank 1", "Select candidate"), field("Rank 2", "Select candidate"), field("Rank 3", "Select candidate"), field("Rank 4", "Select candidate"), field("Rank 5", "Select candidate")].join(""),
+      `${button("Cancel", "secondary")}${button("Next 5", "blurple")}`
+    ),
+    notes: note(
+      ["Most expressive ballot.", "Handles multiple preferences and compromise choices.", "Strong signal for a small panel."],
+      ["Heaviest UI and the most clicks.", "Borda or instant runoff adds tally complexity.", "Harder to explain and audit.", "Overkill for ten items and five winners."],
+      "Do not ship this for v1 unless the panel is large and ranking quality is the core problem."
+    )
+  },
+  "vote-ai-veto": {
+    title: "AI picks, humans veto",
+    subtitle: "AI selects five. Curators veto items, and replacements come from the next AI-ranked candidates.",
+    flow: flow(["AI picks 5", "curators veto", "AI replacements", "final 5"]),
+    body: message(
+      "Week of 24-30 Nov. AI selected these five. Veto any item and the next ranked candidate replaces it.",
+      selected.map(c => embed(c, { tone: "green" })).join(""),
+      `<div class="row">${selected.map(c => button(`Veto #${c.n}`, "red")).join("")}</div>`,
+      `<div class="ephemeral">Only you can see this. Vetoed: #3. Replacement from rank 6: New co-working space in Fabric.</div>`
+    ),
+    notes: note(
+      ["Least curator effort.", "Fast weekly cadence.", "Humans still catch bad AI picks."],
+      ["AI controls the default outcome.", "Veto cascades need clear rules.", "Less signal about what curators actually want.", "Harder to audit a veto-only decision."],
+      "Good if trust in AI ranking is high and curators mostly approve. It is not a ranking vote."
+    )
+  },
+  "short-week": {
+    title: "Short week",
+    subtitle: "Four items arrived. The review still goes out, but exactly five picks is impossible.",
+    flow: flow(["4 items collected", "send all 4", "pick up to 4", "top 4"]),
+    body: message(
+      "Week of 24-30 Nov. Only 4 items were collected. Select up to 4. You can leave an item out to ignore it.",
+      candidateEmbeds(candidates.slice(0, 4)),
+      `${select("Select up to 4", 4, 1, 4)}<div class="row">${button("My picks", "secondary")}${button("Withdraw", "ghost")}</div>`,
+      `<div class="ephemeral">Only you can see this. Your ballot: 1, 2, 4.</div>`
+    ),
+    notes: note(
+      ["The weekly review still happens.", "Short weeks are not silently skipped.", "Curators can still ignore an item."],
+      ["The five-pick rule has to become a range.", "If only one or two items exist, the vote is mostly symbolic.", "The final post may contain fewer than five items."],
+      "Use a range for short weeks. Zero items still needs a separate notice."
+    )
+  },
+  "zero-week": {
+    title: "Zero-item week",
+    subtitle: "No news items were collected. Send a notice, not a ballot.",
+    flow: flow(["0 items collected", "send notice", "no vote", "next collecting post"]),
+    body: message(
+      "No news items were collected for the week of 24-30 Nov. There is no curation vote this week. The next Post is already collecting.",
+      "",
+      `<div class="row">${button("View next post", "ghost")}</div>`
+    ),
+    notes: note(
+      ["Closes the week without an empty vote.", "Keeps the channel informed.", "The next Post keeps collecting."],
+      ["A silent week may look like a bot failure.", "The notice should say whether the next post is on schedule."],
+      "Send the notice. Do not ask curators to vote on nothing."
+    )
+  },
+  "final-post": {
+    title: "Final post",
+    subtitle: "One message with a short intro and five embeds. This is the publish target.",
+    flow: flow(["selected 5", "generate body", "preview", "publish"]),
+    body: message(
+      "This week in Timisoara tech: an AI lab, a seed round, a new e-government portal, a robotics win, and a growing Python meetup.",
+      selected.map((c, i) => embed({ ...c, desc: c.desc + " " + (i === 0 ? "The lab opens in January and will host public talks." : i === 1 ? "The team plans to hire ten people next year." : i === 2 ? "More services will be added in phases." : i === 3 ? "The European finals take place in April." : "The first workshop is scheduled for December.") })).join(""),
+      `<div class="row">${button("Open thread", "secondary")}</div>`
+    ),
+    notes: note(
+      ["Five embeds fit one message under the 6,000 character limit.", "Links live in the embed title.", "Mentions are suppressed."],
+      ["Five embeds is a long mobile scroll.", "If summaries grow, split into two messages.", "A thread is optional and should not be the ballot home."],
+      "Use one message with five embeds. Keep the intro short and let the embeds carry the detail."
+    )
+  }
+};
+
+const content = document.getElementById("content");
+
+function show(id) {
+  const view = views[id];
+  if (!view) return;
+  document.querySelectorAll(".nav").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.view === id);
+  });
+  content.innerHTML = `<div class="variant-head"><h1>${view.title}</h1><p>${view.subtitle}</p></div>${view.flow}${view.body}${view.notes || ""}`;
+  if (id === "vote-grade" || id === "vote-rank") {
+    // The modal is already in the body. It stays open so the screenshot shows the flow.
+  }
+}
+
+document.querySelectorAll(".nav").forEach(btn => {
+  btn.addEventListener("click", () => {
+    location.hash = btn.dataset.view;
+    show(btn.dataset.view);
+  });
+});
+
+window.addEventListener("hashchange", () => {
+  const id = location.hash.slice(1);
+  if (views[id]) show(id);
+});
+
+const initial = location.hash.slice(1);
+show(views[initial] ? initial : "vote-pick5");
+</script>
+</body>
+</html>
