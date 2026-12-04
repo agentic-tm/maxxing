@@ -1,7 +1,7 @@
 # Bot: Scheduling and operations
 
 Type: grilling
-Status: resolved
+Status: resolved. Contract update: 2026-12-04 (see the end of this file).
 Blocked by: 02, 07, 08
 Area: bot
 
@@ -73,7 +73,7 @@ The reminder is sent once per deadline at `deadline - BALLOT_REMINDER_HOURS`. Ex
 
 Idempotency:
 
-- Store `reminder_sent_at` and `deadline_action_at` on the Post.
+- Store `reminder_sent_at` and `deadline_action_at` through `POST /posts/{id}/bot-state`.
 - Write a `post_events` row for every deadline action.
 - A bot restart must not repeat a reminder or an extension.
 
@@ -87,8 +87,8 @@ Idempotency:
 | `/post extend` | curator or admin | Add a deadline extension. |
 | `/post cancel` | admin | Cancel the Post. |
 | `/post publish` | curator or admin | Publish the approved preview. |
-| `/post recover publish <message_id>` | admin | Attach an existing Discord message after a crash. |
-| `/post recover body` | admin | Regenerate the body. |
+| `/post recover publish <post_id> <message_id>` | admin | Attach an existing Discord message after a crash. |
+| `/post recover body <post_id>` | admin | Regenerate the body. |
 
 All commands check the curator or admin role before they choose the backend token.
 
@@ -96,13 +96,13 @@ All commands check the curator or admin role before they choose the backend toke
 
 On startup:
 
-1. Fetch the current Post.
+1. Fetch the current Post with `GET /posts/current` (review first) and the next collecting Post with `GET /posts/collecting`.
 2. Re-register the review view with its message ID.
 3. Refresh live counts.
 4. If the deadline passed, run the deadline policy once.
 5. If the scheduler prepared a review while the bot was down, post it.
-6. If a body is ready but the preview is missing, post the preview.
-7. If a publish is pending, alert admins. Publish recovery uses the message ID only.
+6. If a body is ready but the preview is missing, post the preview. Use the Post ID stored in the review or preview message.
+7. If a publish is pending, alert admins. Publish recovery uses the Post ID and message ID.
 
 ### Reminders and notifications
 
@@ -117,7 +117,7 @@ On startup:
 - Token rotation: update the bot and backend env, restart both, and verify the old token is rejected.
 - Channel or role change: update the env ID, restart the bot, and re-sync guild commands.
 - Missed shortlist: an admin runs `/post shortlist`.
-- Failed publish: check the admin channel, then retry `/post publish` or attach the message with `/post recover publish <message_id>`.
+- Failed publish: check the admin channel, then retry `/post publish` or attach the message with `/post recover publish <post_id> <message_id>`.
 - Bot down during review: curators resubmit any click made while it was offline.
 - Health: Docker heartbeat plus the backend `/healthz` Post counts.
 
@@ -128,3 +128,11 @@ On startup:
 - V1 manual commands still work with any policy.
 - The weekly shortlist scheduler remains deferred. The deadline watchdog is separate.
 - Only one open decision remains in the map: the final post layout and channel behavior.
+
+## Contract update (2026-12-04)
+
+- Store the deadline markers through `POST /posts/{id}/bot-state`. The route sets each marker once and writes the matching `post_events` row.
+- Startup uses `GET /posts/current` (review first) and `GET /posts/collecting` for the next Post.
+- Recovery commands take the Post ID: `/post recover publish <post_id> <message_id>` and `/post recover body <post_id>`. The publish route is `/posts/{id}/publish`.
+- The deadline policy may close. See issue 08 for the startup behavior.
+- Link: [weekly-post-api.md](../../../docs/weekly-post-api.md).

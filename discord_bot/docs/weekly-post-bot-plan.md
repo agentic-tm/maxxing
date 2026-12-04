@@ -131,7 +131,7 @@ Depends on backend body and publish endpoints.
 - [ ] Use a normal channel with replies, per current v1.
 - [ ] Store message ID and channel ID through `POST /posts/{id}/publish`.
 - [ ] Retry publish API failures.
-- [ ] Add `/post recover publish <message_id>` for the crash window.
+- [ ] Add `/post recover publish <post_id> <message_id>` for the crash window.
 - [ ] Report publish errors to the admin channel.
 - [ ] Add tests for approve, regenerate, cancel, retry, and recovery.
 
@@ -154,8 +154,8 @@ Depends on backend ballot and deadline fields.
 - [ ] Add `/post extend`.
 - [ ] Add `/post cancel`.
 - [ ] Add `/post publish`.
-- [ ] Add `/post recover publish <message_id>`.
-- [ ] Add `/post recover body`.
+- [ ] Add `/post recover publish <post_id> <message_id>`.
+- [ ] Add `/post recover body <post_id>`.
 - [ ] Check curator or admin role before choosing the token.
 - [ ] Add a background deadline task every `BALLOT_DEADLINE_CHECK_SECONDS`.
 - [ ] Implement `BALLOT_DEADLINE_QUORUM_ACTION`: `notify` or `close`.

@@ -37,7 +37,7 @@ Delivery plans: [backend](weekly-post-backend-plan.md), [bot](weekly-post-bot-pl
 
 If the bot is down during review, clicks on the select menu fail and are lost. Existing ballots stay in PostgreSQL, and the review message stays on Discord. On restart the bot re-registers the persistent view and alerts the admins. Curators must resubmit any click made while the bot was offline.
 
-If the bot sends the final message and crashes before recording the message ID, an admin must attach the existing message ID manually. The bot retries the API call automatically in every other failure case.
+If the bot sends the final message and crashes before recording the message ID, an admin must attach the existing Post ID and message ID manually. The bot retries the API call automatically in every other failure case.
 
 ## Final post and channel for team review
 

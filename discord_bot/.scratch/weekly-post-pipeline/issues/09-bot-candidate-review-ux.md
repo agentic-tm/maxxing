@@ -1,7 +1,7 @@
 # Bot: Candidate review UX
 
 Type: grilling
-Status: resolved
+Status: resolved. Contract update: 2026-12-04 (see the end of this file).
 Blocked by: 01, 05
 Area: bot
 
@@ -90,6 +90,7 @@ Live counts can bias late voters. That is accepted. The counts are aggregate onl
 ### Persistence
 
 - Use `View(timeout=None)` and explicit `custom_id` values that include the Post ID.
+- Include the Post ID in the review message footer so an admin can recover the Post after a restart.
 - On `setup_hook`, fetch the current Post, re-register the view by message ID, and refresh the counts.
 - A bot restart does not lose existing ballots. Clicks made while the bot was offline are lost and must be retried.
 
@@ -110,3 +111,11 @@ Live counts can bias late voters. That is accepted. The counts are aggregate onl
 - The review remains one message and one select.
 - Discussion stays in normal channel replies.
 - No AI rank or reason appears in the review.
+
+## Contract update (2026-12-04)
+
+- Candidate responses include `source` and `item_date`, plus `decision` and `position`.
+- Ballot PUT and DELETE responses include updated `ballot_count` and per-candidate counts, so the bot can edit the review message without a refetch.
+- A zero-item shortlist cancels the Post with `cancel_reason=no_items`. The bot posts the no-news notice and does not open a review.
+- On startup, a review Post with `shortlist_message_id=null` means the bot must post the review. A stored message ID means re-register the view and refresh counts.
+- Link: [weekly-post-api.md](../../../docs/weekly-post-api.md).

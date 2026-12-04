@@ -1,7 +1,7 @@
 # Bot: Runtime and deployment topology
 
 Type: grilling
-Status: resolved
+Status: resolved. Contract update: 2026-12-04 (see the end of this file).
 Blocked by: none
 Area: bot
 
@@ -99,7 +99,7 @@ On `setup_hook`:
 1. Sync guild commands.
 2. Fetch the current Post from the API.
 3. If the Post is in `review`, re-register the persistent review view with its message ID.
-4. If the deadline passed while the bot was down, post an alert in the admin channel. Do not auto-close.
+4. If the deadline passed while the bot was down, run the deadline policy once. The policy may close, extend, notify, wait, or cancel.
 5. If the bot restarted during review, post a short notice that clicks made while it was offline were not recorded and curators should resubmit.
 
 Downtime behavior:
@@ -147,3 +147,11 @@ Downtime behavior:
 - A dead bot is detected and restarted.
 - Lost clicks are a known limitation, not a silent data loss. Curators are told to retry.
 - The bot code, dependencies, and deployment are separate from the API.
+
+## Contract update (2026-12-04)
+
+- `GET /posts/current` returns the review Post first, then the collecting Post. `GET /posts/collecting` returns the next collecting Post.
+- A review Post with `shortlist_message_id=null` means the review message was never posted. The bot posts it on startup instead of re-registering a view.
+- The deadline policy is env-backed and may close, extend, notify, wait, or cancel. See issue 11 and the bot plan.
+- Send `X-Interaction-Id` and `X-Actor-Id` on mutations. `Idempotency-Key` is optional but recommended.
+- Link: [weekly-post-api.md](../../../docs/weekly-post-api.md).

@@ -1,7 +1,7 @@
 # Backend: Post lifecycle and intake boundaries
 
 Type: grilling
-Status: resolved
+Status: resolved. Contract update: 2026-12-04 (see the end of this file).
 Blocked by: none
 Area: backend
 
@@ -46,7 +46,7 @@ The weekly Post is the unit of curation. The old round-and-vote model is dropped
 `collecting -> review -> selected -> ready -> published`, with `cancelled` as a terminal side state.
 
 - `collecting` accepts news items.
-- `review` means the shortlist has been posted and ballots are open.
+- `review` means the shortlist exists. The review message may still be pending, and ballots open when `POST /review-message` sets the deadline.
 - `selected` means the final selection is known. It can contain one to five items.
 - `ready` means the body is generated and the Post can be published.
 - `published` is final.
@@ -59,7 +59,7 @@ Create the next Post when the current Post leaves `collecting` at shortlist time
 - Week window: Monday 00:00 through Sunday 23:59 `Europe/Bucharest`. The timezone, week start day, and maximum picks are env-backed settings (`WEEK_TIMEZONE`, `WEEK_START_DAY`, `BALLOT_MAX_PICKS`).
 - Attach a news item to the Post that is collecting when `news_items.created_at` is written.
 - A delayed email can slip into the next week. That is accepted to keep the shortlist stable.
-- Zero items: send a no-news notice, no ballot, and create the next collecting Post.
+- Zero items: mark the Post cancelled with `cancel_reason=no_items`, send a no-news notice, do not open a ballot, and create the next collecting Post.
 - One to nine items: send the review and run the normal ballot.
 - Ten or more items: AI shortlists to 10 before the ballot.
 - Exact shortlist trigger time belongs to Bot: Scheduling and operations.
@@ -76,7 +76,7 @@ Create the next Post when the current Post leaves `collecting` at shortlist time
 
 ### Cancel and retry
 
-- Terminal cancel. Cancel from `collecting` or `review` before the ballot closes.
+- Terminal cancel. Cancel from any non-terminal state before publish.
 - No reopen. Start a new Post instead.
 - Body regeneration is allowed in `selected` or `ready`.
 - Publish retries are allowed from `ready`.
@@ -88,3 +88,15 @@ Create the next Post when the current Post leaves `collecting` at shortlist time
 - The selection API must accept up to five item IDs, not exactly five.
 - The bot review message uses a persistent string select with `min_values = 1` and `max_values = min(5, candidate_count)`.
 - Quorum, deadline, and tie-break ownership are detailed in Backend: Selection API and state transitions and Bot: Candidate review UX.
+
+## Contract update (2026-12-04)
+
+The API contract records these details.
+
+- `review` means the shortlist exists. The review message may still be pending. `shortlist_message_id=null` means the bot must post the review.
+- The ballot deadline starts at `POST /review-message`, not at shortlist time.
+- A zero-item shortlist marks the Post `cancelled` with `cancel_reason=no_items` and creates the next collecting Post.
+- Cancel is allowed in `collecting`, `review`, `selected`, and `ready`. `published` remains terminal.
+- Cancelling the collecting Post creates a replacement collecting Post for the current week.
+- The next collecting Post covers the week after the shortlisted Post, or the current week if that week has already started.
+- Link: [weekly-post-api.md](../../../docs/weekly-post-api.md).

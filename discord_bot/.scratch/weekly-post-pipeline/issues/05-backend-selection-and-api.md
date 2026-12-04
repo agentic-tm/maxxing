@@ -1,7 +1,7 @@
 # Backend: Selection API and state transitions
 
 Type: grilling
-Status: resolved
+Status: resolved. Contract update: 2026-12-04 (see the end of this file).
 Blocked by: 02, 03, 04
 Area: backend
 
@@ -37,19 +37,21 @@ Base path `/api/v1/posts`. All routes require a bearer token.
 
 | Method | Route | Auth | Purpose |
 |---|---|---|---|
-| `GET` | `/posts/current` | bot | Current collecting or review Post. |
+| `GET` | `/posts/current` | bot | Review Post first, else the collecting Post. |
+| `GET` | `/posts/collecting` | bot | The next collecting Post. |
 | `GET` | `/posts/{id}` | bot | Post state, period, deadlines, and item counts. |
 | `GET` | `/posts/{id}/candidates` | bot | Shortlisted `post_item_id` values, snapshots, aggregate counts, and ballot count. |
 | `POST` | `/posts/{id}/shortlist` | admin | Generate or regenerate the shortlist. |
-| `POST` | `/posts/{id}/review-message` | bot | Store `shortlist_message_id` and `review_channel_id`. Idempotent. |
+| `POST` | `/posts/{id}/review-message` | bot | Store the review message and channel IDs and start the ballot deadline. |
 | `PUT` | `/posts/{id}/ballots/{user_id}` | bot | Create or replace a curator ballot. |
 | `DELETE` | `/posts/{id}/ballots/{user_id}` | bot | Withdraw a ballot. |
 | `POST` | `/posts/{id}/extend` | bot or admin | Add one deadline extension. |
+| `POST` | `/posts/{id}/bot-state` | bot | Record reminder and deadline markers. |
 | `POST` | `/posts/{id}/close` | bot or admin | Close ballots and compute the selection. Idempotent. |
-| `POST` | `/posts/{id}/cancel` | admin | Terminal cancel. |
-| `GET` | `/posts/{id}/results` | admin | Ballot counts and selection result. |
+| `POST` | `/posts/{id}/cancel` | admin | Cancel any non-terminal Post. |
+| `GET` | `/posts/{id}/results` | admin | Ballot audit and selection result. |
 | `POST` | `/posts/{id}/body` | bot or admin | Generate or regenerate the body. |
-| `POST` | `/posts/{id}/publish` | bot | Record the final Discord message. |
+| `POST` | `/posts/{id}/publish` | bot | Record the final message ID and channel ID. |
 
 `INGEST_TOKEN` stays for the Worker and existing read routes. Use a separate `BOT_TOKEN` for the bot and `ADMIN_TOKEN` for operator routes. Secrets are env variables.
 
@@ -59,16 +61,24 @@ Base path `/api/v1/posts`. All routes require a bearer token.
 
 ```json
 {
+  "post_id": 42,
+  "status": "review",
   "ballot_count": 3,
+  "ballot_deadline_at": "2026-12-05T18:00:05+00:00",
+  "ballot_extensions": 0,
   "items": [
     {
       "post_item_id": 17,
       "rank": 1,
+      "position": null,
+      "decision": "shortlisted",
       "title": "...",
       "summary": "...",
       "url": "...",
       "canonical_url": "...",
       "tags": ["..."],
+      "source": "...",
+      "item_date": "2026-12-01T09:30:00+00:00",
       "vote_count": 4
     }
   ]
@@ -122,8 +132,12 @@ Add to `posts`:
 - `review_started_at`
 - `ballot_deadline_at`
 - `ballot_extensions`
+- `reminder_sent_at`
+- `deadline_action_at`
 - `closed_at`
 - `published_channel_id`
+- `cancel_reason`
+- `cancelled_at`
 - shortlist fields from Backend: Weekly shortlist and dedupe
 
 Existing `shortlist_message_id`, `review_channel_id`, and `published_message_id` cover the Discord message IDs. There are no per-candidate message IDs because the review is one message.
@@ -132,7 +146,7 @@ Existing `shortlist_message_id`, `review_channel_id`, and `published_message_id`
 
 - `PUT` ballot locks the Post row, validates state, deletes old ballot items, inserts new items, and writes a `post_ballot_events` row.
 - `close` locks the Post row and only one transition can win.
-- `review-message` is idempotent by message ID. A second call with the same ID returns success. A different ID returns `409`.
+- `review-message` is idempotent by message ID and channel ID. A second call with the same pair returns success. A different pair returns `409`.
 - Every ballot submit and withdraw records the Discord user ID, interaction ID, picks, and timestamp.
 
 ### Environment settings
@@ -156,3 +170,19 @@ The bot decides who may vote through its curator role or user allowlist. The bac
 - No AI fallback selection when nobody votes. The week waits or extends until a curator votes. An admin can cancel.
 - Close is manual today and scheduled later.
 - Admin and bot credentials are separate.
+
+## Contract update (2026-12-04)
+
+The API contract adds these response and behavior details.
+
+- Candidates add `source`, `item_date`, `decision`, and `position`.
+- Ballot PUT and DELETE responses include `ballot_count` and per-candidate vote counts.
+- `POST /review-message` is idempotent by message ID and channel ID. A different pair returns `409 review_message_conflict`.
+- `POST /extend` returns `max_extensions`.
+- `POST /close` requires a recorded review message. It returns the selected items, not chosen IDs, and `already_closed`.
+- `POST /cancel` is allowed in any non-terminal state. It returns `already_cancelled` and `replacement_post_id`.
+- `POST /body` returns the intro, rendered body, mode, run, and items. The backend always moves the Post to `ready`.
+- `POST /publish` accepts message ID and channel ID only and is idempotent by both. A different pair returns `409 already_published`.
+- `POST /bot-state` records `reminder_sent_at` and `deadline_action_at`.
+- `Idempotency-Key` is optional. Domain errors use the `detail` object with a stable code.
+- Link: [weekly-post-api.md](../../../docs/weekly-post-api.md).

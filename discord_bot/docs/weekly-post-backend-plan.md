@@ -4,7 +4,7 @@ Owner: backend
 Source of truth: [Wayfinder map](../.scratch/weekly-post-pipeline/map.md)
 Team questions: [open-questions.md](open-questions.md)
 Bot plan: [weekly-post-bot-plan.md](weekly-post-bot-plan.md)
-Last updated: 2026-12-02
+Last updated: 2026-12-04
 
 ## Mission
 
@@ -23,7 +23,7 @@ The backend owns the HTTP contract. The bot owns Discord rendering and interacti
 
 Freeze this before deeper work:
 
-- [ ] Write `docs/weekly-post-api.md` with endpoints, request bodies, response bodies, status codes, auth, idempotency, and examples.
+- [x] Write [docs/weekly-post-api.md](weekly-post-api.md) with endpoints, request bodies, response bodies, status codes, auth, idempotency, and examples.
 - [ ] Get the bot owner to review and sign off on the contract.
 - [ ] Publish OpenAPI examples from the FastAPI app.
 
@@ -100,7 +100,7 @@ Done when:
 - [ ] Implement batched AI ranking with score, reason, and `duplicate_of`.
 - [ ] Validate indices, scores, duplicate chains, and cycles.
 - [ ] Implement deterministic fallback.
-- [ ] Write snapshots at shortlist time.
+- [ ] Write snapshots at shortlist time, including source and item date.
 - [ ] Mark `shortlisted`, `filtered_out`, and `duplicate`.
 - [ ] Store `post_shortlist_runs` and the latest run on the Post.
 - [ ] Allow regeneration until `shortlist_message_id` exists.
@@ -127,19 +127,20 @@ Done when:
 
 ## Phase B4: Ballots, deadlines, and close
 
-- [ ] Add `GET /posts/current`, `GET /posts/{id}`, and `GET /posts/{id}/candidates`.
+- [ ] Add `GET /posts/current`, `GET /posts/collecting`, `GET /posts/{id}`, and `GET /posts/{id}/candidates`.
 - [ ] Add ballot submit and withdraw endpoints using `post_item_id`.
 - [ ] Validate one to `BALLOT_MAX_PICKS` unique shortlisted items.
 - [ ] Enforce one ballot per `(post_id, user_id)` and latest-wins.
 - [ ] Add deadline fields, extensions, extension cap, `reminder_sent_at`, and `deadline_action_at`.
 - [ ] Add `POST /posts/{id}/extend` and `POST /posts/{id}/close`.
+- [ ] Add `POST /posts/{id}/bot-state` for reminder and deadline markers.
 - [ ] Implement quorum with `BALLOT_MIN_BALLOTS`.
 - [ ] Tally by inclusion count, then AI rank, then `created_at`.
 - [ ] Select only voted items, up to `BALLOT_MAX_PICKS`. Do not fill empty slots.
 - [ ] Return `409 no_quorum` when quorum is missing.
 - [ ] Return live `vote_count` and `ballot_count` for the bot.
 - [ ] Add `post_ballot_events` for every submit and withdraw.
-- [ ] Add tests for ballot validation, latest-wins, quorum, ties, no-fill, extensions, and idempotent close.
+- [ ] Add tests for ballot validation, latest-wins, quorum, ties, no-fill, extensions, markers, and idempotent close.
 
 References: [05 selection API](../.scratch/weekly-post-pipeline/issues/05-backend-selection-and-api.md), [09 review UX](../.scratch/weekly-post-pipeline/issues/09-bot-candidate-review-ux.md), [11 scheduling](../.scratch/weekly-post-pipeline/issues/11-bot-scheduling-and-operations.md).
 
@@ -161,7 +162,7 @@ Done when:
 - [ ] Add `POST /posts/{id}/body`.
 - [ ] Add `POST /posts/{id}/publish` with message ID and channel ID.
 - [ ] Make publish idempotent by message ID.
-- [ ] Add cancel and recovery endpoints.
+- [ ] Add cancel. Recovery uses the existing body and publish endpoints.
 - [ ] Add tests for intro success, fallback, variable item count, preview shape, publish retry, and recovery.
 
 References: [06 body](../.scratch/weekly-post-pipeline/issues/06-backend-body-generation.md), [10 final post](../.scratch/weekly-post-pipeline/issues/10-bot-final-post-and-recovery.md).

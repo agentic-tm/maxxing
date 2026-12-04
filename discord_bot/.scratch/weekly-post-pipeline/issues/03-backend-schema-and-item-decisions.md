@@ -1,7 +1,7 @@
 # Backend: Post/news-item schema and item decisions
 
 Type: grilling
-Status: resolved
+Status: resolved. Contract update: 2026-12-04 (see the end of this file).
 Blocked by: 02
 Area: backend
 
@@ -68,7 +68,7 @@ WHERE status = 'collecting';
 | `position` | Nullable 1-5 final post position. |
 | `duplicate_of_id` | Nullable self-FK to the kept `post_items` row. |
 | `decision_reason` | Short audit note for duplicate or filtered items. |
-| `title_snapshot`, `summary_snapshot`, `url_snapshot`, `canonical_url_snapshot`, `tags_snapshot` | Copied from `news_items` at shortlist time. |
+| `title_snapshot`, `summary_snapshot`, `url_snapshot`, `canonical_url_snapshot`, `tags_snapshot`, `source_snapshot`, `item_date_snapshot` | Copied from `news_items` and the source email at shortlist time. |
 | `created_at`, `decided_at` | Timestamps. |
 
 Constraints:
@@ -142,3 +142,12 @@ Append-only audit row per submit or withdraw:
 - `post_items` is the single source of per-Post decision state and snapshots.
 - The selection API accepts one to five `post_item_id` values.
 - The bot never reads live `news_items` for a review or final post. It reads the snapshot.
+
+## Contract update (2026-12-04)
+
+The API contract adds these schema details.
+
+- `post_items` snapshots add `source_snapshot` and `item_date_snapshot`. `source` is the newsletter subject, falling back to the envelope sender. `item_date` is `news_items.created_at`.
+- `posts` adds `cancel_reason`, `cancelled_at`, `reminder_sent_at`, and `deadline_action_at`.
+- The reprocess guard returns `409 invalid_state` with `context.reason=post_locked`, `context.post_id`, and `context.post_status`.
+- Link: [weekly-post-api.md](../../../docs/weekly-post-api.md).

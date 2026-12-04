@@ -1,7 +1,7 @@
 # Backend: Weekly shortlist and dedupe
 
 Type: grilling
-Status: resolved
+Status: resolved. Contract update: 2026-12-04 (see the end of this file).
 Blocked by: 03
 Area: backend
 
@@ -145,3 +145,12 @@ The prompt version is a code constant because it is an identifier, not a tunable
 - All thresholds and limits are env-backed.
 - `post_items.rank` and `decision_reason` hold the per-item result.
 - `post_shortlist_runs` holds the run-level audit.
+
+## Contract update (2026-12-04)
+
+The API contract adds these shortlist details.
+
+- A zero-item shortlist cancels the Post with `cancel_reason=no_items` and creates the next collecting Post. It writes no run row.
+- Snapshots include `source` and `item_date`.
+- If fallback is disabled and every AI batch fails, the endpoint returns `502 shortlist_failed` and leaves the Post and any previous shortlist unchanged.
+- Link: [weekly-post-api.md](../../../docs/weekly-post-api.md).

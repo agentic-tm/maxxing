@@ -1,7 +1,7 @@
 # Backend: Body generation contract
 
 Type: grilling
-Status: resolved
+Status: resolved. Contract update: 2026-12-04 (see the end of this file).
 Blocked by: 05, 01
 Area: backend
 
@@ -51,6 +51,8 @@ The AI receives only the selected `post_item` snapshots:
 - summary
 - URL
 - tags
+- source
+- item date
 - week period
 
 It does not receive the digest overview or the full email text. Those can mention stories that were not selected or add unrelated content.
@@ -141,3 +143,10 @@ AI-written per-item blurbs are deferred. V1 uses the stored summary. This is rec
 - Preview is the default.
 - The body can contain one to five items.
 - `post_items.blurb` is ready for the later blurb feature.
+
+## Contract update (2026-12-04)
+
+- Body items include `source` and `item_date` snapshots.
+- The backend always moves the Post to `ready`. `POST_BODY_REQUIRE_APPROVAL` is a bot setting.
+- If fallback is disabled and the AI fails, the endpoint returns `502 body_failed`. If the Post was already `ready`, the previous body remains.
+- Link: [weekly-post-api.md](../../../docs/weekly-post-api.md).

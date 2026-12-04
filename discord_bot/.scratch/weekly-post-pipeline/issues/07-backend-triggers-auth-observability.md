@@ -1,7 +1,7 @@
 # Backend: Triggers, auth, and observability
 
 Type: grilling
-Status: resolved
+Status: resolved. Contract update: 2026-12-04 (see the end of this file).
 Blocked by: 02, 05
 Area: backend
 
@@ -85,7 +85,7 @@ Add `post_events` as an append-only audit table:
 |---|---|
 | `id` | Primary key. |
 | `post_id` | FK to `posts`. |
-| `event` | `created`, `shortlisted`, `review_posted`, `ballot_submitted`, `ballot_withdrawn`, `extended`, `closed`, `body_generated`, `published`, `cancelled`, `failed`. |
+| `event` | `created`, `shortlisted`, `review_posted`, `ballot_submitted`, `ballot_withdrawn`, `extended`, `reminder_sent`, `deadline_action`, `closed`, `body_generated`, `published`, `cancelled`, `failed`. |
 | `actor_type` | `bot`, `admin`, `scheduler`, or `system`. |
 | `actor_id` | Discord user ID, token name, or null. |
 | `metadata` | JSONB with counts, message IDs, and error context. |
@@ -122,3 +122,13 @@ Metrics:
 - Admin recovery is available through Discord slash commands and through the admin token.
 - Retries are safe through idempotency keys and natural keys.
 - V1 audit relies on `post_events` and logs, not an external metrics system.
+
+## Contract update (2026-12-04)
+
+- There are no dedicated recovery endpoints. Recovery retries `POST /body` and `POST /publish`.
+- `Idempotency-Key` is optional. Natural keys still protect ballots, publish, and review messages.
+- Add `X-Interaction-Id` and `X-Actor-Id` for audit.
+- `post_events` adds `reminder_sent` and `deadline_action`.
+- `/healthz` adds Post counts and `active_post_id`.
+- Auth scope is unchanged. Admin is a superset of bot.
+- Link: [weekly-post-api.md](../../../docs/weekly-post-api.md).

@@ -1,7 +1,7 @@
 # Bot: Final post rendering and publish recovery
 
 Type: grilling
-Status: resolved
+Status: resolved. Contract update: 2026-12-04 (see the end of this file).
 Blocked by: 01, 06
 Area: bot
 
@@ -61,6 +61,7 @@ One message in the publish channel.
 ### Preview and approval
 
 - Preview goes to the admin channel.
+- Include the Post ID in the preview message footer so an admin can recover the Post after a restart.
 - Preview buttons: Approve, Regenerate, Cancel. Role-gated.
 - Approve publishes. Regenerate calls `POST /posts/{id}/body` and edits the preview. Cancel cancels the Post.
 - The final post uses the persisted body. The bot does not rewrite content.
@@ -69,9 +70,9 @@ One message in the publish channel.
 
 - Publish sends the Discord message, then calls `POST /posts/{id}/publish` with the message ID and channel ID.
 - Retry the API call on network errors and 5xx responses.
-- The publish endpoint is idempotent by message ID.
-- If the bot crashes between the Discord send and the API call, an admin attaches the existing message ID with `/post recover publish <message_id>`.
-- Store `published_message_id`, `published_channel_id`, `published_at`, `approved_by`, and `approved_at`.
+- The publish endpoint is idempotent by message ID and channel ID.
+- If the bot crashes between the Discord send and the API call, an admin attaches the existing Post ID and message ID with `/post recover publish <post_id> <message_id>`.
+- Store `published_message_id`, `published_channel_id`, and `published_at` on the Post. Record the approver in the `published` event through `X-Actor-Id`.
 - Publish errors go to the admin channel with the Post ID and the failing step.
 
 ### Team review
@@ -84,4 +85,13 @@ These are the v1 defaults. The team can revisit the layout, channel behavior, an
 - One to five embeds are supported.
 - The channel stays a normal channel with replies.
 - No mentions are sent.
-- Publishing is preview-first and message-ID recoverable.
+- Publishing is preview-first and recoverable after a crash.
+
+## Contract update (2026-12-04)
+
+- `POST /publish` accepts `message_id` and `channel_id` only. The backend owns the rendered body.
+- Publish is idempotent by message ID and channel ID. A different pair returns `409 already_published`.
+- There is no separate recovery endpoint. `/post recover publish` retries `POST /publish` with the existing IDs.
+- The approver is recorded in the `published` event through `X-Actor-Id`. The event timestamp is the approval time.
+- The recovery command uses the Post ID and message ID because the publish route is `/posts/{id}/publish`.
+- Link: [weekly-post-api.md](../../../docs/weekly-post-api.md).
