@@ -1051,7 +1051,7 @@ The backend writes one `post_events` row for every lifecycle change. It writes o
 | `cancelled` | Cancel, no-news shortlist | `reason`. |
 | `failed` | Unexpected lifecycle failure | `action`, `error`. |
 
-`actor_type` is `bot`, `admin`, or `system`. It comes from the token that called the route. The startup bootstrap writes `system`. `actor_id` is the Discord user ID from `X-Actor-Id` or the ballot path, otherwise null.
+`actor_type` is `bot`, `admin`, `scheduler`, or `system`. It comes from the token that called the route, except the host scheduler, which identifies itself as `scheduler`. The startup bootstrap writes `system`. `actor_id` is the Discord user ID from `X-Actor-Id` or the ballot path, otherwise null.
 
 ## OpenAPI
 

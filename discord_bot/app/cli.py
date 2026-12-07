@@ -17,6 +17,7 @@ from app.config import Settings, get_settings, normalize_address
 from app.db import Database
 from app.services.digest import DigestService
 from app.services.events.service import SyncBusyError, sync_events
+from app.services.posts import PostLifecycle, PostRepository
 from app.services.processor import Processor
 
 
@@ -49,6 +50,8 @@ def _build_processor(
 ) -> tuple[Database, Processor, object]:
     db = Database(settings.database_url)
     db.initialize()
+    post_lifecycle = PostLifecycle(PostRepository(db), settings)
+    post_lifecycle.ensure_collecting_post()
     client = build_ai_client(settings)
     service = DigestService(
         client,
@@ -56,7 +59,7 @@ def _build_processor(
         max_chunks=settings.ai_max_chunks,
         max_items=settings.ai_max_items,
     )
-    processor = Processor(db, settings, service)
+    processor = Processor(db, settings, service, post_lifecycle)
     return db, processor, client
 
 

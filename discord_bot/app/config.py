@@ -3,7 +3,9 @@ from __future__ import annotations
 import re
 from functools import lru_cache
 from typing import Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -51,7 +53,19 @@ class Settings(BaseSettings):
     event_sync_timeout_seconds: float = 15.0
     event_sync_stale_seconds: int = 600
 
+    week_timezone: str = "Europe/Bucharest"
+    week_start_day: int = Field(default=0, ge=0, le=6)
+
     log_level: str = "INFO"
+
+    @field_validator("week_timezone")
+    @classmethod
+    def _validate_week_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise ValueError(f"Unknown timezone: {value}") from exc
+        return value
 
     @property
     def allowed_senders_set(self) -> set[str]:

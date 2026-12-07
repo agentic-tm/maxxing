@@ -10,6 +10,7 @@ from app.api import digests, emails, events, ingest
 from app.config import Settings, get_settings
 from app.db import Database
 from app.services.digest import DigestService
+from app.services.posts import PostLifecycle, PostRepository
 from app.services.processor import Processor
 
 logger = logging.getLogger(__name__)
@@ -30,6 +31,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if interrupted:
             logger.warning("Requeued %s interrupted email(s)", interrupted)
 
+        post_repository = PostRepository(db)
+        post_lifecycle = PostLifecycle(post_repository, settings)
+        collecting = post_lifecycle.ensure_collecting_post()
+        logger.info(
+            "Collecting Post id=%s period=%s..%s",
+            collecting["id"],
+            collecting["period_start"],
+            collecting["period_end"],
+        )
+
         client = build_ai_client(settings)
         digest_service = DigestService(
             client,
@@ -37,12 +48,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             max_chunks=settings.ai_max_chunks,
             max_items=settings.ai_max_items,
         )
-        processor = Processor(db, settings, digest_service)
+        processor = Processor(db, settings, digest_service, post_lifecycle)
 
         app.state.db = db
         app.state.digest_service = digest_service
         app.state.processor = processor
         app.state.ai_client = client
+        app.state.post_repository = post_repository
+        app.state.post_lifecycle = post_lifecycle
 
         if not settings.disable_processor:
             await processor.start()

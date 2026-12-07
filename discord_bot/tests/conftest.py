@@ -33,7 +33,10 @@ def clean_database(postgres_url):
     os.environ["TEST_DATABASE_URL"] = postgres_url
     with psycopg.connect(postgres_url) as conn, conn:
         conn.execute(
-            "TRUNCATE emails, digests, news_items, events, sync_runs "
+            "TRUNCATE emails, digests, news_items, events, sync_runs, "
+            "posts, post_items, post_ballots, post_ballot_items, "
+            "post_ballot_events, post_shortlist_runs, post_body_runs, "
+            "post_events, idempotency_keys "
             "RESTART IDENTITY CASCADE"
         )
     yield

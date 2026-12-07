@@ -41,17 +41,19 @@ References: [05 selection API](../.scratch/weekly-post-pipeline/issues/05-backen
 
 ## Phase B1: Schema and lifecycle
 
+Status: complete. Verified with the full test suite, a clean migration to `0002`, and a downgrade and upgrade check.
+
 Build the base everything else reads.
 
-- [ ] Add `migrations/versions/0002_weekly_posts.py`.
-- [ ] Add `posts`, `post_items`, `post_ballots`, `post_ballot_items`, `post_ballot_events`, `post_shortlist_runs`, `post_body_runs`, `post_events`, and `idempotency_keys`.
-- [ ] Add the partial unique index for one `collecting` Post.
-- [ ] Add the Post lifecycle service.
-- [ ] Bootstrap one collecting Post for the current week on startup.
-- [ ] Create the next collecting Post when the current Post is shortlisted.
-- [ ] Attach new `news_items` to the current collecting Post after a digest is saved.
-- [ ] Block digest reprocessing once the Post leaves `collecting`.
-- [ ] Add tests for transitions, one active Post, attachment, bootstrap, and reprocess guard.
+- [x] Add `migrations/versions/0002_weekly_posts.py`.
+- [x] Add `posts`, `post_items`, `post_ballots`, `post_ballot_items`, `post_ballot_events`, `post_shortlist_runs`, `post_body_runs`, `post_events`, and `idempotency_keys`.
+- [x] Add the partial unique index for one `collecting` Post.
+- [x] Add the Post lifecycle service.
+- [x] Bootstrap one collecting Post for the current week on startup.
+- [x] Create the next collecting Post when the current Post is shortlisted.
+- [x] Attach new `news_items` to the current collecting Post after a digest is saved.
+- [x] Block digest reprocessing once the Post leaves `collecting`.
+- [x] Add tests for transitions, one active Post, attachment, bootstrap, and reprocess guard.
 
 Suggested files:
 

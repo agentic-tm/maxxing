@@ -8,6 +8,7 @@ from app.db import Database
 from app.services.digest import DigestService
 from app.services.email_parser import parse_email
 from app.services.links import extract_link_candidates
+from app.services.posts import PostLifecycle
 
 logger = logging.getLogger(__name__)
 
@@ -24,10 +25,12 @@ class Processor:
         db: Database,
         settings: Settings,
         digest_service: DigestService,
+        post_lifecycle: PostLifecycle,
     ) -> None:
         self.db = db
         self.settings = settings
         self.digest_service = digest_service
+        self.post_lifecycle = post_lifecycle
         self._task: asyncio.Task | None = None
         self._stop = asyncio.Event()
         self._wake = asyncio.Event()
@@ -133,6 +136,7 @@ class Processor:
                 completion_tokens=result.completion_tokens,
                 items=result.items,
             )
+            await asyncio.to_thread(self.post_lifecycle.attach_digest, digest_id)
             await asyncio.to_thread(self.db.mark_processed, email_id)
 
             logger.info(
