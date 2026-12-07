@@ -9,6 +9,8 @@ from app.config import Settings
 from app.db import Database
 from app.services.posts import (
     InvalidPostTransition,
+    PostActor,
+    PostEventType,
     PostLifecycle,
     PostRepository,
     PostStatus,
@@ -160,6 +162,9 @@ def test_next_collecting_post_follows_the_reviewed_week(postgres_url, settings):
         collecting["id"],
         PostStatus.REVIEW,
         expected_status=PostStatus.COLLECTING,
+        event=PostEventType.SHORTLISTED,
+        actor_type=PostActor.ADMIN,
+        actor_id="admin-1",
     )
     nxt = lifecycle.create_next_collecting_post(review, fixed)
 
@@ -210,7 +215,12 @@ def test_reprocess_blocked_when_post_left_collecting(
     email_id, digest_id = insert_digest(db)
     lifecycle.attach_digest(digest_id)
     db.mark_processed(email_id)
-    lifecycle.transition(post["id"], PostStatus.REVIEW)
+    lifecycle.transition(
+        post["id"],
+        PostStatus.REVIEW,
+        event=PostEventType.SHORTLISTED,
+        actor_type=PostActor.ADMIN,
+    )
 
     response = client.post(
         f"/api/v1/emails/{email_id}/reprocess",
@@ -258,7 +268,12 @@ def test_invalid_transition_is_rejected(postgres_url, settings):
     post = lifecycle.ensure_collecting_post()
 
     with pytest.raises(InvalidPostTransition) as excinfo:
-        lifecycle.transition(post["id"], PostStatus.PUBLISHED)
+        lifecycle.transition(
+            post["id"],
+            PostStatus.PUBLISHED,
+            event=PostEventType.PUBLISHED,
+            actor_type=PostActor.ADMIN,
+        )
 
     assert excinfo.value.current_status == PostStatus.COLLECTING
     assert lifecycle.repository.get_post(post["id"])["status"] == "collecting"
@@ -267,13 +282,20 @@ def test_invalid_transition_is_rejected(postgres_url, settings):
 def test_stale_expected_status_reports_the_actual_status(postgres_url, settings):
     lifecycle = build_lifecycle(postgres_url, settings)
     post = lifecycle.ensure_collecting_post()
-    lifecycle.transition(post["id"], PostStatus.REVIEW)
+    lifecycle.transition(
+        post["id"],
+        PostStatus.REVIEW,
+        event=PostEventType.SHORTLISTED,
+        actor_type=PostActor.ADMIN,
+    )
 
     with pytest.raises(InvalidPostTransition) as excinfo:
         lifecycle.repository.transition(
             post["id"],
             PostStatus.COLLECTING,
             PostStatus.REVIEW,
+            event=PostEventType.SHORTLISTED,
+            actor_type=PostActor.ADMIN,
         )
 
     assert excinfo.value.current_status == PostStatus.REVIEW
@@ -291,5 +313,7 @@ def test_transition_rejects_protected_fields(postgres_url, settings):
             post["id"],
             PostStatus.REVIEW,
             expected_status=PostStatus.COLLECTING,
+            event=PostEventType.SHORTLISTED,
+            actor_type=PostActor.ADMIN,
             status="review",
         )

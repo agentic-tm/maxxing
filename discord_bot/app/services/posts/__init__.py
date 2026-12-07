@@ -2,7 +2,9 @@ from app.services.posts.lifecycle import PostLifecycle
 from app.services.posts.models import (
     ALLOWED_TRANSITIONS,
     InvalidPostTransition,
+    PostActor,
     PostDecision,
+    PostEventType,
     PostNotFound,
     PostStatus,
     current_week_period,
@@ -15,7 +17,9 @@ from app.services.posts.repository import PostRepository
 __all__ = [
     "ALLOWED_TRANSITIONS",
     "InvalidPostTransition",
+    "PostActor",
     "PostDecision",
+    "PostEventType",
     "PostLifecycle",
     "PostNotFound",
     "PostRepository",

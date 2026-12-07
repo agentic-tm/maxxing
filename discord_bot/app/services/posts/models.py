@@ -24,6 +24,29 @@ class PostDecision(StrEnum):
     DUPLICATE = "duplicate"
 
 
+class PostActor(StrEnum):
+    BOT = "bot"
+    ADMIN = "admin"
+    SCHEDULER = "scheduler"
+    SYSTEM = "system"
+
+
+class PostEventType(StrEnum):
+    CREATED = "created"
+    SHORTLISTED = "shortlisted"
+    REVIEW_POSTED = "review_posted"
+    BALLOT_SUBMITTED = "ballot_submitted"
+    BALLOT_WITHDRAWN = "ballot_withdrawn"
+    EXTENDED = "extended"
+    REMINDER_SENT = "reminder_sent"
+    DEADLINE_ACTION = "deadline_action"
+    CLOSED = "closed"
+    BODY_GENERATED = "body_generated"
+    PUBLISHED = "published"
+    CANCELLED = "cancelled"
+    FAILED = "failed"
+
+
 ALLOWED_TRANSITIONS: Mapping[PostStatus, frozenset[PostStatus]] = {
     PostStatus.COLLECTING: frozenset({PostStatus.REVIEW, PostStatus.CANCELLED}),
     PostStatus.REVIEW: frozenset(

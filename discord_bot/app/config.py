@@ -5,7 +5,7 @@ from functools import lru_cache
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     app_version: str = "dev"
 
     ingest_token: str = "dev-ingest-token"
+    bot_token: str = ""
+    admin_token: str = ""
+    idempotency_ttl_hours: int = Field(default=24, gt=0)
     allowed_senders: str = "*"
     max_email_bytes: int = 25 * 1024 * 1024
 
@@ -66,6 +69,18 @@ class Settings(BaseSettings):
         except (ZoneInfoNotFoundError, ValueError) as exc:
             raise ValueError(f"Unknown timezone: {value}") from exc
         return value
+
+    @model_validator(mode="after")
+    def _validate_tokens(self) -> Settings:
+        if (
+            self.bot_token
+            and self.admin_token
+            and self.bot_token == self.admin_token
+        ):
+            raise ValueError(
+                "BOT_TOKEN and ADMIN_TOKEN must be different when both are set"
+            )
+        return self
 
     @property
     def allowed_senders_set(self) -> set[str]:

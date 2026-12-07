@@ -85,11 +85,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/healthz")
     async def healthz(request: Request) -> dict:
+        post_repository = request.app.state.post_repository
+        active_post = post_repository.get_current_post()
         return {
             "status": "ok",
             "version": request.app.state.settings.app_version,
             "queue": request.app.state.db.count_by_status(),
             "processor_running": request.app.state.processor.running,
+            "posts": post_repository.count_by_status(),
+            "active_post_id": (
+                int(active_post["id"]) if active_post is not None else None
+            ),
         }
 
     app.include_router(ingest.router, prefix="/api/v1")

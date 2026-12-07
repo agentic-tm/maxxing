@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+import time
 from collections.abc import Mapping
 from datetime import date, datetime
 from typing import Any
@@ -8,6 +10,8 @@ from app.config import Settings
 from app.services.posts.models import (
     ALLOWED_TRANSITIONS,
     InvalidPostTransition,
+    PostActor,
+    PostEventType,
     PostNotFound,
     PostStatus,
     current_week_period,
@@ -15,10 +19,35 @@ from app.services.posts.models import (
 )
 from app.services.posts.repository import PostRepository
 
+logger = logging.getLogger(__name__)
+
 
 def _period_start_of(post: Mapping[str, Any]) -> date:
     value = post["period_start"]
     return date.fromisoformat(value) if isinstance(value, str) else value
+
+
+def _log_transition(
+    *,
+    post_id: int,
+    status: str,
+    action: str,
+    actor_type: PostActor,
+    actor_id: str | None,
+    outcome: str,
+    duration_ms: float,
+) -> None:
+    logger.info(
+        "post_transition post_id=%s status=%s action=%s actor_type=%s "
+        "actor_id=%s outcome=%s duration_ms=%s",
+        post_id,
+        status,
+        action,
+        actor_type.value,
+        actor_id,
+        outcome,
+        duration_ms,
+    )
 
 
 class PostLifecycle:
@@ -36,9 +65,15 @@ class PostLifecycle:
     def ensure_collecting_post(
         self,
         now: datetime | None = None,
+        *,
+        reason: str = "bootstrap",
     ) -> dict[str, Any]:
         period_start, period_end = self._current_period(now)
-        return self.repository.ensure_collecting_post(period_start, period_end)
+        return self.repository.ensure_collecting_post(
+            period_start,
+            period_end,
+            reason=reason,
+        )
 
     def create_next_collecting_post(
         self,
@@ -55,7 +90,11 @@ class PostLifecycle:
             self.settings.week_timezone,
             self.settings.week_start_day,
         )
-        return self.repository.ensure_collecting_post(period_start, period_end)
+        return self.repository.ensure_collecting_post(
+            period_start,
+            period_end,
+            reason="next_week",
+        )
 
     def attach_digest(self, digest_id: int) -> int:
         post = self.repository.get_collecting_post()
@@ -72,16 +111,60 @@ class PostLifecycle:
         new_status: PostStatus | str,
         *,
         expected_status: PostStatus | str | None = None,
+        event: PostEventType,
+        actor_type: PostActor = PostActor.SYSTEM,
+        actor_id: str | None = None,
+        metadata: Mapping[str, Any] | None = None,
         **fields: Any,
     ) -> dict[str, Any]:
-        if expected_status is None:
-            post = self.repository.get_post(post_id)
-            if post is None:
-                raise PostNotFound(post_id)
-            expected_status = post["status"]
-        return self.repository.transition(
-            post_id,
-            expected_status,
-            new_status,
-            fields,
+        started = time.perf_counter()
+        action = event.value
+        try:
+            if expected_status is None:
+                post = self.repository.get_post(post_id)
+                if post is None:
+                    raise PostNotFound(post_id)
+                expected_status = post["status"]
+            result = self.repository.transition(
+                post_id,
+                expected_status,
+                new_status,
+                fields,
+                event=event,
+                actor_type=actor_type,
+                actor_id=actor_id,
+                metadata=metadata,
+            )
+        except InvalidPostTransition as exc:
+            _log_transition(
+                post_id=post_id,
+                status=exc.current_status.value,
+                action=action,
+                actor_type=actor_type,
+                actor_id=actor_id,
+                outcome="rejected",
+                duration_ms=round((time.perf_counter() - started) * 1000, 2),
+            )
+            raise
+        except PostNotFound:
+            _log_transition(
+                post_id=post_id,
+                status="missing",
+                action=action,
+                actor_type=actor_type,
+                actor_id=actor_id,
+                outcome="rejected",
+                duration_ms=round((time.perf_counter() - started) * 1000, 2),
+            )
+            raise
+
+        _log_transition(
+            post_id=post_id,
+            status=result["status"],
+            action=action,
+            actor_type=actor_type,
+            actor_id=actor_id,
+            outcome="ok",
+            duration_ms=round((time.perf_counter() - started) * 1000, 2),
         )
+        return result

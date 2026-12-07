@@ -79,13 +79,13 @@ Done when:
 
 Add this before the mutating endpoints.
 
-- [ ] Add `require_bot_token` and `require_admin_token` dependencies.
-- [ ] Make admin a superset of bot.
-- [ ] Add `Idempotency-Key` storage and replay.
-- [ ] Add `post_events` writes for lifecycle transitions.
-- [ ] Add Post counts to `/healthz`.
-- [ ] Add structured logs with `post_id`, status, action, actor, outcome, and duration.
-- [ ] Add tests for token scopes, idempotent replay, key conflicts, and health output.
+- [x] Add `require_bot_token` and `require_admin_token` dependencies.
+- [x] Make admin a superset of bot.
+- [x] Add `Idempotency-Key` storage and replay.
+- [x] Add `post_events` writes for lifecycle transitions.
+- [x] Add Post counts to `/healthz`.
+- [x] Add structured logs with `post_id`, status, action, actor, outcome, and duration.
+- [x] Add tests for token scopes, idempotent replay, key conflicts, and health output.
 
 References: [07 triggers and auth](../.scratch/weekly-post-pipeline/issues/07-backend-triggers-auth-observability.md).
 

@@ -3,10 +3,14 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 from typing import Any, Mapping
 
+from psycopg.types.json import Jsonb
+
 from app.db import Database, utcnow
 from app.services.posts.models import (
     ALLOWED_TRANSITIONS,
     InvalidPostTransition,
+    PostActor,
+    PostEventType,
     PostNotFound,
     PostStatus,
     validate_transition,
@@ -101,6 +105,8 @@ class PostRepository:
         self,
         period_start: date,
         period_end: date,
+        *,
+        reason: str = "bootstrap",
     ) -> dict[str, Any]:
         with self.db.connection() as conn, conn:
             row = conn.execute(
@@ -116,6 +122,29 @@ class PostRepository:
                 row = conn.execute(
                     "SELECT * FROM posts WHERE status = 'collecting'"
                 ).fetchone()
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO post_events (
+                        post_id, event, actor_type, actor_id, metadata,
+                        created_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        row["id"],
+                        PostEventType.CREATED,
+                        PostActor.SYSTEM,
+                        None,
+                        Jsonb(
+                            {
+                                "period_start": period_start.isoformat(),
+                                "period_end": period_end.isoformat(),
+                                "reason": reason,
+                            }
+                        ),
+                        utcnow(),
+                    ),
+                )
 
         post = _serialize_post(row)
         if post is None:
@@ -134,6 +163,31 @@ class PostRepository:
         with self.db.connection() as conn:
             row = conn.execute(
                 "SELECT * FROM posts WHERE status = 'collecting'"
+            ).fetchone()
+        return _serialize_post(row)
+
+    def count_by_status(self) -> dict[str, int]:
+        counts = {status.value: 0 for status in PostStatus}
+        with self.db.connection() as conn:
+            rows = conn.execute(
+                "SELECT status, COUNT(*) AS count FROM posts GROUP BY status"
+            ).fetchall()
+        for row in rows:
+            counts[str(row["status"])] = int(row["count"])
+        return counts
+
+    def get_current_post(self) -> dict[str, Any] | None:
+        with self.db.connection() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM posts
+                WHERE status IN ('review', 'collecting')
+                ORDER BY
+                    CASE status WHEN 'review' THEN 0 ELSE 1 END,
+                    review_started_at DESC NULLS LAST,
+                    id DESC
+                LIMIT 1
+                """
             ).fetchone()
         return _serialize_post(row)
 
@@ -174,6 +228,11 @@ class PostRepository:
         expected_status: PostStatus | str,
         new_status: PostStatus | str,
         fields: Mapping[str, Any] | None = None,
+        *,
+        event: PostEventType,
+        actor_type: PostActor,
+        actor_id: str | None = None,
+        metadata: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         expected = PostStatus(expected_status)
         target = PostStatus(new_status)
@@ -209,6 +268,23 @@ class PostRepository:
                     "SELECT * FROM posts WHERE id = %s",
                     (post_id,),
                 ).fetchone()
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO post_events (
+                        post_id, event, actor_type, actor_id, metadata,
+                        created_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        post_id,
+                        event,
+                        actor_type,
+                        actor_id,
+                        Jsonb(dict(metadata or {})),
+                        utcnow(),
+                    ),
+                )
 
         post = _serialize_post(row)
         if post is not None:
