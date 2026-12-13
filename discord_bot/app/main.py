@@ -6,11 +6,12 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 
 from app.ai.client import build_ai_client
-from app.api import digests, emails, events, ingest
+from app.api import digests, emails, events, ingest, posts
 from app.config import Settings, get_settings
 from app.db import Database
 from app.services.digest import DigestService
-from app.services.posts import PostLifecycle, PostRepository
+from app.services.idempotency import IdempotencyStore
+from app.services.posts import PostLifecycle, PostRepository, ShortlistService
 from app.services.processor import Processor
 
 logger = logging.getLogger(__name__)
@@ -49,6 +50,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             max_items=settings.ai_max_items,
         )
         processor = Processor(db, settings, digest_service, post_lifecycle)
+        shortlist_service = ShortlistService(
+            post_repository,
+            post_lifecycle,
+            client,
+            settings,
+        )
+        idempotency_store = IdempotencyStore(db)
 
         app.state.db = db
         app.state.digest_service = digest_service
@@ -56,6 +64,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.ai_client = client
         app.state.post_repository = post_repository
         app.state.post_lifecycle = post_lifecycle
+        app.state.shortlist_service = shortlist_service
+        app.state.idempotency_store = idempotency_store
 
         if not settings.disable_processor:
             await processor.start()
@@ -102,6 +112,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(digests.router, prefix="/api/v1")
     app.include_router(emails.router, prefix="/api/v1")
     app.include_router(events.router, prefix="/api/v1")
+    app.include_router(posts.router, prefix="/api/v1")
 
     return app
 

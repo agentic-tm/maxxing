@@ -84,6 +84,15 @@ class PostNotFound(Exception):
         super().__init__(f"Post {post_id} not found")
 
 
+class ReviewMessageConflict(Exception):
+    def __init__(self, stored_message_id: str, stored_channel_id: str | None) -> None:
+        self.stored_message_id = stored_message_id
+        self.stored_channel_id = stored_channel_id
+        super().__init__(
+            f"Review message already stored as {stored_message_id!r}"
+        )
+
+
 def validate_transition(
     current_status: PostStatus | str,
     new_status: PostStatus | str,

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+import json
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Mapping
 
 from psycopg.types.json import Jsonb
@@ -10,9 +11,11 @@ from app.services.posts.models import (
     ALLOWED_TRANSITIONS,
     InvalidPostTransition,
     PostActor,
+    PostDecision,
     PostEventType,
     PostNotFound,
     PostStatus,
+    ReviewMessageConflict,
     validate_transition,
 )
 
@@ -78,23 +81,42 @@ def _as_datetime(value: Any) -> Any:
     return value
 
 
+def _iso_datetime(value: Any) -> Any:
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc).isoformat(timespec="seconds")
+    return value
+
+
 def _serialize_post(row: Mapping[str, Any] | None) -> dict[str, Any] | None:
     if row is None:
         return None
     post = dict(row)
     for field in _TIMESTAMP_FIELDS:
-        value = post.get(field)
-        if isinstance(value, datetime):
-            if value.tzinfo is None:
-                value = value.replace(tzinfo=timezone.utc)
-            post[field] = value.astimezone(timezone.utc).isoformat(
-                timespec="seconds"
-            )
+        post[field] = _iso_datetime(post.get(field))
     for field in _DATE_FIELDS:
         value = post.get(field)
         if isinstance(value, date):
             post[field] = value.isoformat()
     return post
+
+
+def _serialize_run(row: Mapping[str, Any]) -> dict[str, Any]:
+    run = dict(row)
+    run.pop("post_id", None)
+    run["created_at"] = _iso_datetime(run.get("created_at"))
+    return run
+
+
+def _serialize_candidate(row: Mapping[str, Any]) -> dict[str, Any]:
+    candidate = dict(row)
+    tags = candidate.get("tags")
+    if not isinstance(tags, list):
+        candidate["tags"] = json.loads(tags or "[]")
+    candidate["item_date"] = _iso_datetime(candidate.get("item_date"))
+    candidate["vote_count"] = int(candidate.get("vote_count") or 0)
+    return candidate
 
 
 class PostRepository:
@@ -221,6 +243,379 @@ class PostRepository:
                 (email_id,),
             ).fetchone()
         return _serialize_post(row)
+
+    def list_post_items(self, post_id: int) -> list[dict[str, Any]]:
+        with self.db.connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT pi.id AS post_item_id, pi.news_item_id,
+                       ni.title, ni.summary, ni.url, ni.canonical_url,
+                       ni.tags, ni.created_at AS item_date,
+                       COALESCE(NULLIF(e.subject, ''), e.envelope_from) AS source
+                FROM post_items pi
+                JOIN news_items ni ON ni.id = pi.news_item_id
+                JOIN digests d ON d.id = ni.digest_id
+                JOIN emails e ON e.id = d.email_id
+                WHERE pi.post_id = %s
+                ORDER BY ni.created_at ASC, pi.id ASC
+                """,
+                (post_id,),
+            ).fetchall()
+        items = []
+        for row in rows:
+            item = dict(row)
+            tags = item.get("tags")
+            item["tags"] = tags if isinstance(tags, list) else json.loads(tags or "[]")
+            items.append(item)
+        return items
+
+    def get_post_detail(self, post_id: int) -> dict[str, Any] | None:
+        with self.db.connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM posts WHERE id = %s",
+                (post_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            counts = {decision.value: 0 for decision in PostDecision}
+            count_rows = conn.execute(
+                """
+                SELECT decision, COUNT(*) AS count
+                FROM post_items
+                WHERE post_id = %s
+                GROUP BY decision
+                """,
+                (post_id,),
+            ).fetchall()
+            for count_row in count_rows:
+                counts[str(count_row["decision"])] = int(count_row["count"])
+            ballot_row = conn.execute(
+                "SELECT COUNT(*) AS count FROM post_ballots WHERE post_id = %s",
+                (post_id,),
+            ).fetchone()
+
+        post = _serialize_post(row)
+        if post is None:
+            return None
+        post["item_counts"] = counts
+        post["ballot_count"] = int(ballot_row["count"]) if ballot_row else 0
+        return post
+
+    def list_candidates(
+        self,
+        post_id: int,
+        decisions: tuple[str, ...] = (PostDecision.SHORTLISTED,),
+    ) -> list[dict[str, Any]]:
+        values = [str(decision) for decision in decisions]
+        with self.db.connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT pi.id AS post_item_id, pi.rank, pi.position,
+                       pi.decision,
+                       pi.title_snapshot AS title,
+                       pi.summary_snapshot AS summary,
+                       pi.url_snapshot AS url,
+                       pi.canonical_url_snapshot AS canonical_url,
+                       pi.tags_snapshot AS tags,
+                       pi.source_snapshot AS source,
+                       pi.item_date_snapshot AS item_date,
+                       (
+                           SELECT COUNT(DISTINCT pbi.ballot_id)
+                           FROM post_ballot_items pbi
+                           WHERE pbi.post_item_id = pi.id
+                       ) AS vote_count
+                FROM post_items pi
+                WHERE pi.post_id = %s AND pi.decision = ANY(%s)
+                ORDER BY pi.rank ASC NULLS LAST, pi.id ASC
+                """,
+                (post_id, values),
+            ).fetchall()
+        return [_serialize_candidate(row) for row in rows]
+
+    def apply_shortlist(
+        self,
+        post_id: int,
+        *,
+        expected_status: PostStatus | str,
+        new_status: PostStatus | str,
+        run: Mapping[str, Any],
+        decisions: list[Mapping[str, Any]],
+        actor_type: PostActor,
+        actor_id: str | None,
+        regenerated: bool,
+        candidate_count: int,
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        expected = PostStatus(expected_status)
+        target = PostStatus(new_status)
+        validate_transition(expected, target)
+        now = utcnow()
+
+        with self.db.connection() as conn, conn:
+            inserted = conn.execute(
+                """
+                INSERT INTO post_shortlist_runs (
+                    post_id, mode, model, prompt_version, batch_size,
+                    batch_count, item_count, prompt_tokens, completion_tokens,
+                    error, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING *
+                """,
+                (
+                    post_id,
+                    run["mode"],
+                    run.get("model"),
+                    run["prompt_version"],
+                    run.get("batch_size", 0),
+                    run.get("batch_count", 0),
+                    run.get("item_count", 0),
+                    run.get("prompt_tokens", 0),
+                    run.get("completion_tokens", 0),
+                    run.get("error"),
+                    now,
+                ),
+            ).fetchone()
+            if inserted is None:
+                raise RuntimeError("Shortlist run insert did not return a row")
+            run_row = _serialize_run(inserted)
+            run_id = int(inserted["id"])
+
+            row = conn.execute(
+                """
+                UPDATE posts
+                SET status = %s, shortlist_run_id = %s, shortlist_mode = %s,
+                    shortlist_model = %s, shortlist_prompt_tokens = %s,
+                    shortlist_completion_tokens = %s, shortlisted_at = %s
+                WHERE id = %s AND status = %s
+                  AND shortlist_message_id IS NULL
+                RETURNING *
+                """,
+                (
+                    target,
+                    run_id,
+                    run["mode"],
+                    run.get("model"),
+                    run.get("prompt_tokens", 0),
+                    run.get("completion_tokens", 0),
+                    now,
+                    post_id,
+                    expected,
+                ),
+            ).fetchone()
+            if row is None:
+                current = conn.execute(
+                    "SELECT * FROM posts WHERE id = %s",
+                    (post_id,),
+                ).fetchone()
+                if current is None:
+                    raise PostNotFound(post_id)
+                current_status = PostStatus(current["status"])
+                allowed = ALLOWED_TRANSITIONS[current_status]
+                if (
+                    current_status is PostStatus.REVIEW
+                    and current["shortlist_message_id"] is not None
+                ):
+                    allowed = frozenset()
+                raise InvalidPostTransition(current_status, allowed)
+
+            conn.execute(
+                """
+                UPDATE post_items
+                SET decision = 'pending', rank = NULL, duplicate_of_id = NULL,
+                    decision_reason = NULL, title_snapshot = NULL,
+                    summary_snapshot = NULL, url_snapshot = NULL,
+                    canonical_url_snapshot = NULL, tags_snapshot = NULL,
+                    source_snapshot = NULL, item_date_snapshot = NULL,
+                    decided_at = NULL
+                WHERE post_id = %s
+                """,
+                (post_id,),
+            )
+
+            with conn.cursor() as cursor:
+                cursor.executemany(
+                    """
+                    UPDATE post_items
+                    SET decision = %s, rank = %s, duplicate_of_id = %s,
+                        decision_reason = %s, title_snapshot = %s,
+                        summary_snapshot = %s, url_snapshot = %s,
+                        canonical_url_snapshot = %s, tags_snapshot = %s,
+                        source_snapshot = %s, item_date_snapshot = %s,
+                        decided_at = %s
+                    WHERE id = %s AND post_id = %s
+                    """,
+                    [
+                        (
+                            decision["decision"],
+                            decision.get("rank"),
+                            decision.get("duplicate_of_id"),
+                            decision.get("decision_reason"),
+                            decision["title_snapshot"],
+                            decision["summary_snapshot"],
+                            decision["url_snapshot"],
+                            decision["canonical_url_snapshot"],
+                            Jsonb(decision["tags_snapshot"]),
+                            decision["source_snapshot"],
+                            decision["item_date_snapshot"],
+                            now,
+                            decision["post_item_id"],
+                            post_id,
+                        )
+                        for decision in decisions
+                    ],
+                )
+
+            conn.execute(
+                """
+                INSERT INTO post_events (
+                    post_id, event, actor_type, actor_id, metadata, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    post_id,
+                    PostEventType.SHORTLISTED,
+                    actor_type,
+                    actor_id,
+                    Jsonb(
+                        {
+                            "run_id": run_id,
+                            "mode": run["mode"],
+                            "candidate_count": candidate_count,
+                            "regenerated": regenerated,
+                        }
+                    ),
+                    now,
+                ),
+            )
+
+        post = _serialize_post(row)
+        if post is None:
+            raise RuntimeError("Shortlist update returned no Post")
+        return post, run_row
+
+    def insert_failed_shortlist_run(
+        self,
+        post_id: int,
+        *,
+        mode: str,
+        model: str | None,
+        prompt_version: str,
+        batch_size: int,
+        batch_count: int,
+        item_count: int,
+        prompt_tokens: int,
+        completion_tokens: int,
+        error: str,
+    ) -> int:
+        with self.db.connection() as conn, conn:
+            row = conn.execute(
+                """
+                INSERT INTO post_shortlist_runs (
+                    post_id, mode, model, prompt_version, batch_size,
+                    batch_count, item_count, prompt_tokens, completion_tokens,
+                    error, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING id
+                """,
+                (
+                    post_id,
+                    mode,
+                    model,
+                    prompt_version,
+                    batch_size,
+                    batch_count,
+                    item_count,
+                    prompt_tokens,
+                    completion_tokens,
+                    error,
+                    utcnow(),
+                ),
+            ).fetchone()
+        if row is None:
+            raise RuntimeError("Failed shortlist run insert did not return an id")
+        return int(row["id"])
+
+    def record_review_message(
+        self,
+        post_id: int,
+        *,
+        message_id: str,
+        channel_id: str,
+        ballot_window_hours: int,
+        actor_type: PostActor,
+        actor_id: str | None,
+    ) -> tuple[dict[str, Any], bool]:
+        now = utcnow()
+        with self.db.connection() as conn, conn:
+            row = conn.execute(
+                "SELECT * FROM posts WHERE id = %s FOR UPDATE",
+                (post_id,),
+            ).fetchone()
+            if row is None:
+                raise PostNotFound(post_id)
+
+            status = PostStatus(row["status"])
+            if status is not PostStatus.REVIEW:
+                raise InvalidPostTransition(
+                    status,
+                    frozenset({PostStatus.REVIEW}),
+                )
+
+            stored_message_id = row["shortlist_message_id"]
+            stored_channel_id = row["review_channel_id"]
+            if stored_message_id is not None:
+                if (
+                    stored_message_id == message_id
+                    and stored_channel_id == channel_id
+                ):
+                    post = _serialize_post(row)
+                    if post is None:
+                        raise RuntimeError("Locked Post disappeared")
+                    return post, True
+                raise ReviewMessageConflict(
+                    str(stored_message_id),
+                    stored_channel_id,
+                )
+
+            deadline = now + timedelta(hours=ballot_window_hours)
+            updated = conn.execute(
+                """
+                UPDATE posts
+                SET shortlist_message_id = %s, review_channel_id = %s,
+                    review_started_at = %s, ballot_deadline_at = %s
+                WHERE id = %s
+                RETURNING *
+                """,
+                (message_id, channel_id, now, deadline, post_id),
+            ).fetchone()
+            if updated is None:
+                raise PostNotFound(post_id)
+
+            conn.execute(
+                """
+                INSERT INTO post_events (
+                    post_id, event, actor_type, actor_id, metadata, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    post_id,
+                    PostEventType.REVIEW_POSTED,
+                    actor_type,
+                    actor_id,
+                    Jsonb(
+                        {
+                            "message_id": message_id,
+                            "channel_id": channel_id,
+                            "ballot_deadline_at": _iso_datetime(deadline),
+                        }
+                    ),
+                    now,
+                ),
+            )
+
+        post = _serialize_post(updated)
+        if post is None:
+            raise RuntimeError("Review message update returned no Post")
+        return post, False
 
     def transition(
         self,

@@ -55,6 +55,14 @@ def settings(postgres_url) -> Settings:
         ai_mode="mock",
         disable_processor=True,
         processing_poll_seconds=0.01,
+        shortlist_candidate_count=10,
+        shortlist_batch_size=50,
+        shortlist_summary_max_chars=500,
+        shortlist_ai_temperature=0.2,
+        shortlist_max_attempts=3,
+        shortlist_fallback_enabled=True,
+        shortlist_max_reason_chars=200,
+        ballot_window_hours=48,
         log_level="WARNING",
     )
 
@@ -73,3 +81,13 @@ def client(app):
 @pytest.fixture
 def auth_headers() -> dict[str, str]:
     return {"Authorization": "Bearer test-token"}
+
+
+@pytest.fixture
+def admin_headers() -> dict[str, str]:
+    return {"Authorization": "Bearer test-admin-token"}
+
+
+@pytest.fixture
+def bot_headers() -> dict[str, str]:
+    return {"Authorization": "Bearer test-bot-token"}

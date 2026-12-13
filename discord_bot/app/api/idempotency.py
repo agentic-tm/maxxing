@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import inspect
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, Awaitable, Callable
 
 from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
@@ -32,17 +33,19 @@ def _is_idempotency_error(exc: HTTPException) -> bool:
     }
 
 
-def run_idempotent(
+async def run_idempotent(
     store: IdempotencyStore,
     *,
     scope: str,
     key: str | None,
     request_hash: str,
     ttl_hours: int,
-    action: Callable[[], tuple[int, Any]],
+    action: Callable[
+        [], tuple[int, Any] | Awaitable[tuple[int, Any]]
+    ],
 ) -> IdempotentResult:
     if key is None:
-        status_code, body = action()
+        status_code, body = await _call(action)
         return IdempotentResult(
             status_code=status_code,
             body=jsonable_encoder(body),
@@ -83,7 +86,7 @@ def run_idempotent(
         )
 
     try:
-        status_code, body = action()
+        status_code, body = await _call(action)
     except HTTPException as exc:
         encoded = jsonable_encoder({"detail": exc.detail})
         if is_storable_response(exc.status_code) and not _is_idempotency_error(
@@ -107,3 +110,12 @@ def run_idempotent(
         body=encoded,
         replayed=False,
     )
+
+
+async def _call(
+    action: Callable[[], tuple[int, Any] | Awaitable[tuple[int, Any]]],
+) -> tuple[int, Any]:
+    result = action()
+    if inspect.isawaitable(result):
+        return await result
+    return result

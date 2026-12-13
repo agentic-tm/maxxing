@@ -27,7 +27,7 @@ def _period_start_of(post: Mapping[str, Any]) -> date:
     return date.fromisoformat(value) if isinstance(value, str) else value
 
 
-def _log_transition(
+def log_post_transition(
     *,
     post_id: int,
     status: str,
@@ -79,9 +79,12 @@ class PostLifecycle:
         self,
         post: Mapping[str, Any],
         now: datetime | None = None,
+        *,
+        expected_status: PostStatus | str = PostStatus.REVIEW,
     ) -> dict[str, Any]:
         status = PostStatus(post["status"])
-        if status is not PostStatus.REVIEW:
+        expected = PostStatus(expected_status)
+        if status is not expected:
             raise InvalidPostTransition(status, ALLOWED_TRANSITIONS[status])
 
         period_start, period_end = next_week_period(
@@ -104,6 +107,24 @@ class PostLifecycle:
 
     def locked_post_for_email(self, email_id: int) -> dict[str, Any] | None:
         return self.repository.locked_post_for_email(email_id)
+
+    def record_review_message(
+        self,
+        post_id: int,
+        *,
+        message_id: str,
+        channel_id: str,
+        actor_type: PostActor = PostActor.BOT,
+        actor_id: str | None = None,
+    ) -> tuple[dict[str, Any], bool]:
+        return self.repository.record_review_message(
+            post_id,
+            message_id=message_id,
+            channel_id=channel_id,
+            ballot_window_hours=self.settings.ballot_window_hours,
+            actor_type=actor_type,
+            actor_id=actor_id,
+        )
 
     def transition(
         self,
@@ -136,7 +157,7 @@ class PostLifecycle:
                 metadata=metadata,
             )
         except InvalidPostTransition as exc:
-            _log_transition(
+            log_post_transition(
                 post_id=post_id,
                 status=exc.current_status.value,
                 action=action,
@@ -147,7 +168,7 @@ class PostLifecycle:
             )
             raise
         except PostNotFound:
-            _log_transition(
+            log_post_transition(
                 post_id=post_id,
                 status="missing",
                 action=action,
@@ -158,7 +179,7 @@ class PostLifecycle:
             )
             raise
 
-        _log_transition(
+        log_post_transition(
             post_id=post_id,
             status=result["status"],
             action=action,

@@ -1,7 +1,7 @@
 # Weekly Post: current and deferred
 
 Status: draft for team review
-Last updated: 2026-11-30
+Last updated: 2026-12-08
 Decision log: `discord_bot/.scratch/weekly-post-pipeline/map.md`
 Delivery plans: [backend](weekly-post-backend-plan.md), [bot](weekly-post-bot-plan.md)
 
@@ -58,6 +58,7 @@ Questions for the team:
 | AI near-duplicate clustering | Exact dedupe plus AI duplicate flags inside the ranking call. | Duplicates still slip through. |
 | Separate voting round entity | Votes live directly on the Post. | Multiple voting rounds become necessary. |
 | AI-written per-item blurbs | V1 uses the stored summary for each item. The AI writes only the intro. | Stored summaries feel flat or inconsistent. |
+| Fallback shortlist retry after review | Fallback is final once the review message exists. The shortlist is immutable after `shortlist_message_id` is stored. | Fallback quality is poor and the team wants a slash command to delete the review message and regenerate. |
 
 ## Access and operations for team review
 
@@ -82,3 +83,4 @@ Questions for the team:
 3. AI clustering: what duplicate rate or example would justify adding a separate clustering pass?
 4. Voting rounds: what scenario would require more than one round per Post?
 5. AI blurbs: what quality issue would justify rewriting the stored summaries?
+6. Fallback retry: if AI fallback produces a weak shortlist after the review message is posted, should an admin slash command delete the Discord review message, clear `shortlist_message_id` and `review_started_at`, and rerun the shortlist? What happens to ballots already cast, the ballot deadline, and the message history?

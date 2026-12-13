@@ -4,7 +4,7 @@ Owner: backend
 Source of truth: [Wayfinder map](../.scratch/weekly-post-pipeline/map.md)
 Team questions: [open-questions.md](open-questions.md)
 Bot plan: [weekly-post-bot-plan.md](weekly-post-bot-plan.md)
-Last updated: 2026-12-04
+Last updated: 2026-12-13
 
 ## Mission
 
@@ -98,16 +98,19 @@ Done when:
 
 ## Phase B3: Shortlist
 
-- [ ] Implement exact dedupe by canonical URL and normalized title.
-- [ ] Implement batched AI ranking with score, reason, and `duplicate_of`.
-- [ ] Validate indices, scores, duplicate chains, and cycles.
-- [ ] Implement deterministic fallback.
-- [ ] Write snapshots at shortlist time, including source and item date.
-- [ ] Mark `shortlisted`, `filtered_out`, and `duplicate`.
-- [ ] Store `post_shortlist_runs` and the latest run on the Post.
-- [ ] Allow regeneration until `shortlist_message_id` exists.
-- [ ] Add env-backed shortlist settings.
-- [ ] Add tests for dedupe, batch merge, fallback, duplicate resolution, short weeks, and regeneration.
+Status: complete. Verified with the full suite, the clean-database harness, a real HTTP shortlist and review-message run, and a live `response_format` probe against OpenCode Go with `deepseek-v4.1-flash`.
+
+- [x] Implement exact dedupe by canonical URL and normalized title.
+- [x] Implement batched AI ranking with score, reason, and `duplicate_of`.
+- [x] Validate indices, scores, duplicate chains, and cycles.
+- [x] Implement deterministic fallback.
+- [x] Write snapshots at shortlist time, including source and item date.
+- [x] Mark `shortlisted`, `filtered_out`, and `duplicate`.
+- [x] Store `post_shortlist_runs` and the latest run on the Post.
+- [x] Allow regeneration until `shortlist_message_id` exists.
+- [x] Add env-backed shortlist settings.
+- [x] Force `response_format` on the AI client, with `json_schema` first, `json_object` fallback, and an error log when the strict mode is rejected.
+- [x] Add tests for dedupe, batch merge, fallback, duplicate resolution, short weeks, and regeneration.
 
 Suggested files:
 
@@ -176,9 +179,33 @@ Done when:
 - The same publish call can be retried safely.
 - A published Post cannot be regenerated.
 
-## Phase B6: Integration and deploy
+## Phase B6: Application logging
 
-- [ ] Add a seed command or fixture that creates a Post with candidates, ballots, and a body.
+Status: planned. Land before the production deploy.
+
+The app has basic Python logging and the B2 transition logs. It does not log requests, request IDs, successful AI calls, or which response format the AI client used. The response format behavior is fixed in B3, so there is no setting or database audit field to add.
+
+- [ ] Log one structured line per AI call with `operation` (`digest`, `shortlist`, `body`), `model`, `response_format` (`json_schema` or `json_object`), `post_id` or `batch`, `outcome`, `duration_ms`, `prompt_tokens`, `completion_tokens`, and `error` when present. The error log must name the rejected `json_schema` mode and the fallback. Never log prompts, email bodies, API keys, or full model responses.
+- [ ] Add request logging for the API with `method`, `path`, `status_code`, `duration_ms`, `request_id`, and the actor fields when known. Do not log request bodies. Log `/healthz` at debug.
+- [ ] Add a request ID. Accept `X-Request-Id` or generate one, return it in the response, and include it in every log line for that request.
+- [ ] Add `LOG_FORMAT=text|json`, with `text` as the default for local development and `json` for production. Keep `LOG_LEVEL`. Use a small custom formatter, with no new dependency unless one is already present.
+- [ ] Include `request_id` in the existing `post_transition` log and in the `failed` audit event when present.
+- [ ] Add tests for the AI call log fields, the `json_schema` rejection log, request ID propagation, and the JSON formatter.
+- [ ] Document the log fields in `.env.example` and `.env.production.example`.
+
+References: [07 triggers and auth](../.scratch/weekly-post-pipeline/issues/07-backend-triggers-auth-observability.md).
+
+Done when:
+
+- Every AI call log names the response format used and any strict-mode rejection.
+- One request can be traced from the HTTP log to the AI call by request ID.
+- Logs contain no tokens, prompts, email bodies, or model responses.
+
+## Phase B7: Integration and deploy
+
+- [ ] Add an opt-in `uv run python -m app.cli seed` command that runs the real services, not raw inserts. It ingests one or more fixture newsletters with `AI_MODE=mock`, reuses the current `collecting` Post or creates one, and never runs on startup or during migrations.
+- [ ] Add `--through review|selected|ready` to `seed`. `review` runs shortlist and writes ranks, snapshots, a `post_shortlist_runs` row, and sample ballots from fake Discord IDs. `selected` runs close. `ready` runs body generation. The command prints the Post ID and the IDs the bot needs.
+- [ ] Make `seed` rerunnable. It prints the Post ID, and `--reset <post_id>` deletes only that seeded Post and its child rows.
 - [ ] Run the full curl flow: shortlist, candidates, ballot, close, body, publish.
 - [ ] Run `uv run pytest`.
 - [ ] Build the backend image.
@@ -187,9 +214,11 @@ Done when:
 - [ ] Deploy the backend before the bot.
 - [ ] Verify `/healthz` and the OpenAPI docs.
 
+The seed is a developer aid. Sending fixture emails through the real ingest path remains the test for collecting. The seed adds the repeatable later states the bot needs.
+
 Done when:
 
-- The bot owner can run the full flow against a seeded Post.
+- The bot owner can start from a seeded `collecting` or `review` Post and run the full flow.
 - The production migration is applied.
 - Tokens are in both environments.
 - The backend is running the expected version.

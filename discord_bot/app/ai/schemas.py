@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -34,6 +35,54 @@ class DigestRequest:
 @dataclass
 class AIResult:
     draft: DigestDraft
+    model: str
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+
+
+class ShortlistRankDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    index: int = Field(ge=1)
+    score: int = Field(ge=0, le=100)
+    reason: str
+    duplicate_of: int | None = Field(default=None, ge=1)
+
+
+class ShortlistDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[ShortlistRankDraft]
+
+
+@dataclass(frozen=True)
+class ShortlistItem:
+    post_item_id: int
+    news_item_id: int
+    title: str
+    summary: str
+    url: str
+    canonical_url: str
+    tags: list[str]
+    source: str
+    item_date: datetime
+
+
+@dataclass(frozen=True)
+class ShortlistRequest:
+    period_start: date
+    period_end: date
+    current_date: date
+    items: list[ShortlistItem]
+    summary_max_chars: int = 500
+    max_reason_chars: int = 200
+    temperature: float = 0.2
+    max_attempts: int = 3
+
+
+@dataclass
+class ShortlistResult:
+    draft: ShortlistDraft
     model: str
     prompt_tokens: int = 0
     completion_tokens: int = 0

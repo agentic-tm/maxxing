@@ -10,8 +10,22 @@ from typing import Any, Protocol
 import httpx
 from pydantic import ValidationError
 
-from app.ai.prompts import SYSTEM_PROMPT, build_user_prompt
-from app.ai.schemas import AIResult, DigestDraft, DigestRequest, NewsItemDraft
+from app.ai.prompts import (
+    SHORTLIST_SYSTEM_PROMPT,
+    SYSTEM_PROMPT,
+    build_shortlist_prompt,
+    build_user_prompt,
+)
+from app.ai.schemas import (
+    AIResult,
+    DigestDraft,
+    DigestRequest,
+    NewsItemDraft,
+    ShortlistDraft,
+    ShortlistRankDraft,
+    ShortlistRequest,
+    ShortlistResult,
+)
 from app.config import Settings
 from app.services.links import is_low_value_link
 
@@ -31,11 +45,13 @@ class AIClient(Protocol):
 
     async def summarize(self, request: DigestRequest) -> AIResult: ...
 
+    async def rank_shortlist(self, request: ShortlistRequest) -> ShortlistResult: ...
+
     async def aclose(self) -> None: ...
 
 
 class MockAIClient:
-    """Deterministic local summarizer used when AI_MODE=mock."""
+    """Deterministic local summarizer and ranker used when AI_MODE=mock."""
 
     name = "mock"
 
@@ -65,6 +81,21 @@ class MockAIClient:
 
         return AIResult(
             draft=DigestDraft(overview=overview[:2000], items=items),
+            model=self.name,
+        )
+
+    async def rank_shortlist(self, request: ShortlistRequest) -> ShortlistResult:
+        items = [
+            ShortlistRankDraft(
+                index=index,
+                score=max(1, 100 - (index - 1)),
+                reason="mock ranking",
+                duplicate_of=None,
+            )
+            for index in range(1, len(request.items) + 1)
+        ]
+        return ShortlistResult(
+            draft=ShortlistDraft(items=items),
             model=self.name,
         )
 
@@ -111,46 +142,93 @@ class LiveAIClient:
         return f"{base}/chat/completions"
 
     async def summarize(self, request: DigestRequest) -> AIResult:
-        schema = DigestDraft.model_json_schema()
-        messages = [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": build_user_prompt(request)},
-        ]
+        payload, model, prompt_tokens, completion_tokens = await self._complete_json(
+            messages=[
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": build_user_prompt(request)},
+            ],
+            temperature=0.2,
+            schema_name="newsletter_digest",
+            schema=DigestDraft.model_json_schema(),
+            max_attempts=3,
+        )
+        try:
+            draft = DigestDraft.model_validate(payload)
+        except ValidationError as exc:
+            raise AIError(f"AI output did not match the schema: {exc}") from exc
+        return AIResult(
+            draft=draft,
+            model=model,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+        )
+
+    async def rank_shortlist(self, request: ShortlistRequest) -> ShortlistResult:
+        payload, model, prompt_tokens, completion_tokens = await self._complete_json(
+            messages=[
+                {"role": "system", "content": SHORTLIST_SYSTEM_PROMPT},
+                {"role": "user", "content": build_shortlist_prompt(request)},
+            ],
+            temperature=request.temperature,
+            schema_name="weekly_shortlist",
+            schema=ShortlistDraft.model_json_schema(),
+            max_attempts=request.max_attempts,
+        )
+        try:
+            draft = ShortlistDraft.model_validate(payload)
+        except ValidationError as exc:
+            raise AIError(f"AI output did not match the schema: {exc}") from exc
+        return ShortlistResult(
+            draft=draft,
+            model=model,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+        )
+
+    async def _complete_json(
+        self,
+        *,
+        messages: list[dict[str, Any]],
+        temperature: float,
+        schema_name: str,
+        schema: dict[str, Any],
+        max_attempts: int,
+    ) -> tuple[Any, str, int, int]:
         base_payload: dict[str, Any] = {
             "model": self.model,
             "messages": messages,
-            "temperature": 0.2,
+            "temperature": temperature,
         }
-
-        response: httpx.Response | None = None
-        attempts: list[dict[str, Any] | None] = [
+        attempts: list[dict[str, Any]] = [
             {
                 "type": "json_schema",
                 "json_schema": {
-                    "name": "newsletter_digest",
+                    "name": schema_name,
                     "strict": True,
                     "schema": schema,
                 },
             },
             {"type": "json_object"},
-            None,
         ]
 
+        response: httpx.Response | None = None
         last_error = ""
         for response_format in attempts:
             payload = dict(base_payload)
-            if response_format is not None:
-                payload["response_format"] = response_format
+            payload["response_format"] = response_format
 
-            candidate = await self._post_with_retries(payload)
+            candidate = await self._post_with_retries(
+                payload,
+                max_attempts=max_attempts,
+            )
 
             if candidate.status_code in {400, 404, 422}:
                 last_error = (
                     f"HTTP {candidate.status_code}: {candidate.text[:500]}"
                 )
-                logger.warning(
+                logger.error(
                     "AI endpoint rejected response_format=%s: %s",
-                    response_format,
+                    response_format.get("type"),
                     last_error,
                 )
                 continue
@@ -165,7 +243,9 @@ class LiveAIClient:
             break
 
         if response is None:
-            raise AIError(f"AI endpoint rejected every output mode: {last_error}")
+            raise AIError(
+                f"AI endpoint rejected every response_format: {last_error}"
+            )
 
         try:
             data = response.json()
@@ -178,14 +258,14 @@ class LiveAIClient:
             raise AIError("AI response did not contain a message") from exc
 
         text = self._content_text(content)
-        draft = self._parse_draft(text)
+        payload = self._parse_json(text)
         usage = data.get("usage") or {}
 
-        return AIResult(
-            draft=draft,
-            model=str(data.get("model") or self.model),
-            prompt_tokens=int(usage.get("prompt_tokens") or 0),
-            completion_tokens=int(usage.get("completion_tokens") or 0),
+        return (
+            payload,
+            str(data.get("model") or self.model),
+            int(usage.get("prompt_tokens") or 0),
+            int(usage.get("completion_tokens") or 0),
         )
 
     def _headers(self) -> dict[str, str]:
@@ -199,11 +279,16 @@ class LiveAIClient:
             headers["x-opencode-session"] = self._session_id
         return headers
 
-    async def _post_with_retries(self, payload: dict[str, Any]) -> httpx.Response:
+    async def _post_with_retries(
+        self,
+        payload: dict[str, Any],
+        *,
+        max_attempts: int = 3,
+    ) -> httpx.Response:
         retryable = {429, 500, 502, 503, 504}
         last_error = ""
 
-        for attempt in range(3):
+        for attempt in range(max_attempts):
             try:
                 response = await self._client.post(
                     self._chat_url,
@@ -212,16 +297,17 @@ class LiveAIClient:
                 )
             except httpx.HTTPError as exc:
                 last_error = f"{type(exc).__name__}: {exc}"
-                if attempt < 2:
+                if attempt < max_attempts - 1:
                     await asyncio.sleep(2 * (attempt + 1))
                     continue
                 raise AIError(f"AI request failed: {last_error}") from exc
 
-            if response.status_code in retryable and attempt < 2:
+            if response.status_code in retryable and attempt < max_attempts - 1:
                 last_error = f"HTTP {response.status_code}: {response.text[:200]}"
                 logger.warning(
-                    "Transient AI error (attempt %s/3): %s",
+                    "Transient AI error (attempt %s/%s): %s",
                     attempt + 1,
+                    max_attempts,
                     last_error,
                 )
                 await asyncio.sleep(2 * (attempt + 1))
@@ -244,18 +330,14 @@ class LiveAIClient:
         return str(content or "")
 
     @staticmethod
-    def _parse_draft(text: str) -> DigestDraft:
+    def _parse_json(text: str) -> Any:
         cleaned = text.strip()
         cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
         cleaned = re.sub(r"\s*```$", "", cleaned)
         try:
-            payload = json.loads(cleaned)
+            return json.loads(cleaned)
         except json.JSONDecodeError as exc:
             raise AIError(f"AI output was not valid JSON: {exc}") from exc
-        try:
-            return DigestDraft.model_validate(payload)
-        except ValidationError as exc:
-            raise AIError(f"AI output did not match the schema: {exc}") from exc
 
     async def aclose(self) -> None:
         await self._client.aclose()

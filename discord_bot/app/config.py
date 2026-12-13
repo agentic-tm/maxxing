@@ -59,6 +59,15 @@ class Settings(BaseSettings):
     week_timezone: str = "Europe/Bucharest"
     week_start_day: int = Field(default=0, ge=0, le=6)
 
+    shortlist_candidate_count: int = Field(default=10, ge=1)
+    shortlist_batch_size: int = Field(default=50, ge=1)
+    shortlist_summary_max_chars: int = Field(default=500, ge=1)
+    shortlist_ai_temperature: float = Field(default=0.2, ge=0, le=2)
+    shortlist_max_attempts: int = Field(default=3, ge=1)
+    shortlist_fallback_enabled: bool = True
+    shortlist_max_reason_chars: int = Field(default=200, ge=1)
+    ballot_window_hours: int = Field(default=48, ge=1)
+
     log_level: str = "INFO"
 
     @field_validator("week_timezone")

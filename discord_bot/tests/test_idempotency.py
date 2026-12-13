@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import itertools
 
 import pytest
@@ -24,13 +25,15 @@ def make_store(postgres_url: str) -> IdempotencyStore:
 
 
 def run(store, key, body, action):
-    return run_idempotent(
-        store,
-        scope="test",
-        key=key,
-        request_hash=fingerprint_request("POST", "/thing", body),
-        ttl_hours=24,
-        action=action,
+    return asyncio.run(
+        run_idempotent(
+            store,
+            scope="test",
+            key=key,
+            request_hash=fingerprint_request("POST", "/thing", body),
+            ttl_hours=24,
+            action=action,
+        )
     )
 
 
@@ -237,14 +240,14 @@ def test_http_route_replays_a_stored_response(postgres_url):
     app = FastAPI()
 
     @app.post("/thing")
-    def thing(
+    async def thing(
         body: dict,
         idempotency_key: str | None = Header(
             default=None,
             alias="Idempotency-Key",
         ),
     ):
-        result = run_idempotent(
+        result = await run_idempotent(
             store,
             scope="http",
             key=idempotency_key,
