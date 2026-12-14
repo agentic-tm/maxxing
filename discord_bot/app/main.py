@@ -11,7 +11,12 @@ from app.config import Settings, get_settings
 from app.db import Database
 from app.services.digest import DigestService
 from app.services.idempotency import IdempotencyStore
-from app.services.posts import PostLifecycle, PostRepository, ShortlistService
+from app.services.posts import (
+    BallotService,
+    PostLifecycle,
+    PostRepository,
+    ShortlistService,
+)
 from app.services.processor import Processor
 
 logger = logging.getLogger(__name__)
@@ -56,6 +61,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             client,
             settings,
         )
+        ballot_service = BallotService(post_repository, settings)
         idempotency_store = IdempotencyStore(db)
 
         app.state.db = db
@@ -65,6 +71,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.post_repository = post_repository
         app.state.post_lifecycle = post_lifecycle
         app.state.shortlist_service = shortlist_service
+        app.state.ballot_service = ballot_service
         app.state.idempotency_store = idempotency_store
 
         if not settings.disable_processor:

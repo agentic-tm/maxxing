@@ -84,6 +84,46 @@ class PostNotFound(Exception):
         super().__init__(f"Post {post_id} not found")
 
 
+class BallotValidationError(Exception):
+    def __init__(self, message: str, context: dict[str, object]) -> None:
+        self.context = context
+        super().__init__(message)
+
+
+class BallotClosed(Exception):
+    def __init__(self, deadline: datetime) -> None:
+        self.deadline = deadline
+        super().__init__("The ballot deadline has passed")
+
+
+class ExtensionLimitReached(Exception):
+    def __init__(self, max_extensions: int, used: int) -> None:
+        self.max_extensions = max_extensions
+        self.used = used
+        super().__init__(
+            f"Extension limit reached: {used} of {max_extensions} used"
+        )
+
+
+class NoQuorum(Exception):
+    def __init__(self, ballot_count: int, min_ballots: int) -> None:
+        self.ballot_count = ballot_count
+        self.min_ballots = min_ballots
+        super().__init__(
+            f"Close requires at least {min_ballots} ballot(s); got {ballot_count}"
+        )
+
+
+class BotStateValidationError(Exception):
+    def __init__(
+        self,
+        message: str,
+        context: dict[str, object] | None = None,
+    ) -> None:
+        self.context = context or {}
+        super().__init__(message)
+
+
 class ReviewMessageConflict(Exception):
     def __init__(self, stored_message_id: str, stored_channel_id: str | None) -> None:
         self.stored_message_id = stored_message_id

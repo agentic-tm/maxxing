@@ -67,6 +67,10 @@ class Settings(BaseSettings):
     shortlist_fallback_enabled: bool = True
     shortlist_max_reason_chars: int = Field(default=200, ge=1)
     ballot_window_hours: int = Field(default=48, ge=1)
+    ballot_max_picks: int = Field(default=5, ge=1)
+    ballot_min_ballots: int = Field(default=1, ge=0)
+    ballot_extension_hours: int = Field(default=24, ge=1)
+    ballot_max_extensions: int = Field(default=0, ge=0)
 
     log_level: str = "INFO"
 

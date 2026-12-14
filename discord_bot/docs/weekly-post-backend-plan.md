@@ -132,20 +132,22 @@ Done when:
 
 ## Phase B4: Ballots, deadlines, and close
 
-- [ ] Add `GET /posts/current`, `GET /posts/collecting`, `GET /posts/{id}`, and `GET /posts/{id}/candidates`.
-- [ ] Add ballot submit and withdraw endpoints using `post_item_id`.
-- [ ] Validate one to `BALLOT_MAX_PICKS` unique shortlisted items.
-- [ ] Enforce one ballot per `(post_id, user_id)` and latest-wins.
-- [ ] Add deadline fields, extensions, extension cap, `reminder_sent_at`, and `deadline_action_at`.
-- [ ] Add `POST /posts/{id}/extend` and `POST /posts/{id}/close`.
-- [ ] Add `POST /posts/{id}/bot-state` for reminder and deadline markers.
-- [ ] Implement quorum with `BALLOT_MIN_BALLOTS`.
-- [ ] Tally by inclusion count, then AI rank, then `created_at`.
-- [ ] Select only voted items, up to `BALLOT_MAX_PICKS`. Do not fill empty slots.
-- [ ] Return `409 no_quorum` when quorum is missing.
-- [ ] Return live `vote_count` and `ballot_count` for the bot.
-- [ ] Add `post_ballot_events` for every submit and withdraw.
-- [ ] Add tests for ballot validation, latest-wins, quorum, ties, no-fill, extensions, markers, and idempotent close.
+Status: complete. Verified with the full suite and a real HTTP flow on a disposable database that shortlisted, recorded the review message, submitted and withdrew ballots, extended the deadline, recorded bot markers, closed, and replayed close.
+
+- [x] Add `GET /posts/current`, `GET /posts/collecting`, `GET /posts/{id}`, and `GET /posts/{id}/candidates`.
+- [x] Add ballot submit and withdraw endpoints using `post_item_id`.
+- [x] Validate one to `BALLOT_MAX_PICKS` unique shortlisted items.
+- [x] Enforce one ballot per `(post_id, user_id)` and latest-wins.
+- [x] Add deadline fields, extensions, extension cap, `reminder_sent_at`, and `deadline_action_at`.
+- [x] Add `POST /posts/{id}/extend` and `POST /posts/{id}/close`.
+- [x] Add `POST /posts/{id}/bot-state` for reminder and deadline markers.
+- [x] Implement quorum with `BALLOT_MIN_BALLOTS`.
+- [x] Tally by inclusion count, then AI rank, then `created_at`.
+- [x] Select only voted items, up to `BALLOT_MAX_PICKS`. Do not fill empty slots.
+- [x] Return `409 no_quorum` when quorum is missing.
+- [x] Return live `vote_count` and `ballot_count` for the bot.
+- [x] Add `post_ballot_events` for every submit and withdraw.
+- [x] Add tests for ballot validation, latest-wins, quorum, ties, no-fill, extensions, markers, and idempotent close.
 
 References: [05 selection API](../.scratch/weekly-post-pipeline/issues/05-backend-selection-and-api.md), [09 review UX](../.scratch/weekly-post-pipeline/issues/09-bot-candidate-review-ux.md), [11 scheduling](../.scratch/weekly-post-pipeline/issues/11-bot-scheduling-and-operations.md).
 

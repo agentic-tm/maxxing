@@ -9,7 +9,11 @@ from psycopg.types.json import Jsonb
 from app.db import Database, utcnow
 from app.services.posts.models import (
     ALLOWED_TRANSITIONS,
+    BallotClosed,
+    BallotValidationError,
+    ExtensionLimitReached,
     InvalidPostTransition,
+    NoQuorum,
     PostActor,
     PostDecision,
     PostEventType,
@@ -692,3 +696,593 @@ class PostRepository:
             current_status,
             ALLOWED_TRANSITIONS[current_status],
         )
+
+    @staticmethod
+    def _ballot_count(conn, post_id: int) -> int:
+        row = conn.execute(
+            "SELECT COUNT(*) AS count FROM post_ballots WHERE post_id = %s",
+            (post_id,),
+        ).fetchone()
+        return int(row["count"]) if row else 0
+
+    @staticmethod
+    def _ballot_counts(conn, post_id: int) -> list[dict[str, Any]]:
+        rows = conn.execute(
+            """
+            SELECT pi.id AS post_item_id,
+                   (
+                       SELECT COUNT(DISTINCT pbi.ballot_id)
+                       FROM post_ballot_items pbi
+                       WHERE pbi.post_item_id = pi.id
+                   ) AS vote_count
+            FROM post_items pi
+            WHERE pi.post_id = %s AND pi.decision = 'shortlisted'
+            ORDER BY pi.rank ASC NULLS LAST, pi.id ASC
+            """,
+            (post_id,),
+        ).fetchall()
+        return [
+            {
+                "post_item_id": int(row["post_item_id"]),
+                "vote_count": int(row["vote_count"] or 0),
+            }
+            for row in rows
+        ]
+
+    @staticmethod
+    def _selected_items(conn, post_id: int) -> list[dict[str, Any]]:
+        rows = conn.execute(
+            """
+            SELECT pi.id AS post_item_id, pi.position, pi.rank,
+                   pi.title_snapshot AS title,
+                   pi.summary_snapshot AS summary,
+                   pi.url_snapshot AS url,
+                   pi.canonical_url_snapshot AS canonical_url,
+                   pi.tags_snapshot AS tags,
+                   pi.source_snapshot AS source,
+                   pi.item_date_snapshot AS item_date,
+                   (
+                       SELECT COUNT(DISTINCT pbi.ballot_id)
+                       FROM post_ballot_items pbi
+                       WHERE pbi.post_item_id = pi.id
+                   ) AS vote_count
+            FROM post_items pi
+            WHERE pi.post_id = %s AND pi.decision = 'selected'
+            ORDER BY pi.position ASC NULLS LAST, pi.id ASC
+            """,
+            (post_id,),
+        ).fetchall()
+        items = []
+        for row in rows:
+            item = _serialize_candidate(row)
+            items.append(
+                {
+                    "post_item_id": int(item["post_item_id"]),
+                    "position": item["position"],
+                    "rank": item["rank"],
+                    "vote_count": item["vote_count"],
+                    "title": item["title"],
+                    "summary": item["summary"],
+                    "url": item["url"],
+                    "canonical_url": item["canonical_url"],
+                    "tags": item["tags"],
+                    "source": item["source"],
+                    "item_date": item["item_date"],
+                }
+            )
+        return items
+
+    @staticmethod
+    def _not_chosen_ids(conn, post_id: int) -> list[int]:
+        rows = conn.execute(
+            """
+            SELECT id FROM post_items
+            WHERE post_id = %s AND decision = 'not_chosen'
+            ORDER BY id ASC
+            """,
+            (post_id,),
+        ).fetchall()
+        return [int(row["id"]) for row in rows]
+
+    @staticmethod
+    def _check_ballots_open(row: Mapping[str, Any], now: datetime) -> None:
+        status = PostStatus(row["status"])
+        if status is not PostStatus.REVIEW:
+            raise InvalidPostTransition(status, frozenset({PostStatus.REVIEW}))
+        deadline = row["ballot_deadline_at"]
+        if deadline is None:
+            raise InvalidPostTransition(PostStatus.REVIEW, frozenset())
+        if deadline <= now:
+            raise BallotClosed(deadline)
+
+    def submit_ballot(
+        self,
+        post_id: int,
+        user_id: str,
+        post_item_ids: list[int],
+        *,
+        actor_type: PostActor,
+        actor_id: str | None,
+        interaction_id: str | None,
+    ) -> dict[str, Any]:
+        now = utcnow()
+        with self.db.connection() as conn, conn:
+            row = conn.execute(
+                "SELECT * FROM posts WHERE id = %s FOR UPDATE",
+                (post_id,),
+            ).fetchone()
+            if row is None:
+                raise PostNotFound(post_id)
+            self._check_ballots_open(row, now)
+
+            item_rows = conn.execute(
+                """
+                SELECT id, decision FROM post_items
+                WHERE post_id = %s AND id = ANY(%s)
+                """,
+                (post_id, post_item_ids),
+            ).fetchall()
+            decisions = {
+                int(item["id"]): str(item["decision"]) for item in item_rows
+            }
+            missing = [pid for pid in post_item_ids if pid not in decisions]
+            invalid = [
+                pid
+                for pid in post_item_ids
+                if decisions.get(pid) not in (None, "shortlisted")
+            ]
+            if missing or invalid:
+                raise BallotValidationError(
+                    "Ballot picks must be shortlisted items of this Post",
+                    {
+                        "post_item_ids": list(post_item_ids),
+                        "missing_post_item_ids": missing,
+                        "invalid_post_item_ids": invalid,
+                    },
+                )
+
+            ballot = conn.execute(
+                """
+                INSERT INTO post_ballots (
+                    post_id, user_id, created_at, updated_at
+                ) VALUES (%s, %s, %s, %s)
+                ON CONFLICT (post_id, user_id)
+                DO UPDATE SET updated_at = EXCLUDED.updated_at
+                RETURNING id, created_at, updated_at
+                """,
+                (post_id, user_id, now, now),
+            ).fetchone()
+            if ballot is None:
+                raise RuntimeError("Ballot upsert returned no row")
+            ballot_id = int(ballot["id"])
+            conn.execute(
+                "DELETE FROM post_ballot_items WHERE ballot_id = %s",
+                (ballot_id,),
+            )
+            with conn.cursor() as cursor:
+                cursor.executemany(
+                    """
+                    INSERT INTO post_ballot_items (ballot_id, post_item_id)
+                    VALUES (%s, %s)
+                    """,
+                    [(ballot_id, pid) for pid in post_item_ids],
+                )
+
+            conn.execute(
+                """
+                INSERT INTO post_ballot_events (
+                    post_id, user_id, action, picks, interaction_id,
+                    created_at
+                ) VALUES (%s, %s, 'submit', %s, %s, %s)
+                """,
+                (
+                    post_id,
+                    user_id,
+                    Jsonb(list(post_item_ids)),
+                    interaction_id,
+                    now,
+                ),
+            )
+            conn.execute(
+                """
+                INSERT INTO post_events (
+                    post_id, event, actor_type, actor_id, metadata,
+                    created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    post_id,
+                    PostEventType.BALLOT_SUBMITTED,
+                    actor_type,
+                    actor_id,
+                    Jsonb(
+                        {
+                            "user_id": user_id,
+                            "post_item_ids": list(post_item_ids),
+                        }
+                    ),
+                    now,
+                ),
+            )
+
+            ballot_count = self._ballot_count(conn, post_id)
+            counts = self._ballot_counts(conn, post_id)
+
+        return {
+            "post_id": post_id,
+            "ballot": {
+                "user_id": user_id,
+                "post_item_ids": list(post_item_ids),
+                "created_at": _iso_datetime(ballot["created_at"]),
+                "updated_at": _iso_datetime(ballot["updated_at"]),
+            },
+            "ballot_count": ballot_count,
+            "counts": counts,
+        }
+
+    def withdraw_ballot(
+        self,
+        post_id: int,
+        user_id: str,
+        *,
+        actor_type: PostActor,
+        actor_id: str | None,
+        interaction_id: str | None,
+    ) -> dict[str, Any]:
+        now = utcnow()
+        with self.db.connection() as conn, conn:
+            row = conn.execute(
+                "SELECT * FROM posts WHERE id = %s FOR UPDATE",
+                (post_id,),
+            ).fetchone()
+            if row is None:
+                raise PostNotFound(post_id)
+            self._check_ballots_open(row, now)
+
+            ballot = conn.execute(
+                """
+                SELECT id FROM post_ballots
+                WHERE post_id = %s AND user_id = %s
+                """,
+                (post_id, user_id),
+            ).fetchone()
+            if ballot is not None:
+                pick_rows = conn.execute(
+                    """
+                    SELECT post_item_id FROM post_ballot_items
+                    WHERE ballot_id = %s
+                    ORDER BY post_item_id ASC
+                    """,
+                    (ballot["id"],),
+                ).fetchall()
+                picks = [int(pick["post_item_id"]) for pick in pick_rows]
+                conn.execute(
+                    "DELETE FROM post_ballots WHERE id = %s",
+                    (ballot["id"],),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO post_ballot_events (
+                        post_id, user_id, action, picks, interaction_id,
+                        created_at
+                    ) VALUES (%s, %s, 'withdraw', %s, %s, %s)
+                    """,
+                    (post_id, user_id, Jsonb(picks), interaction_id, now),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO post_events (
+                        post_id, event, actor_type, actor_id, metadata,
+                        created_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        post_id,
+                        PostEventType.BALLOT_WITHDRAWN,
+                        actor_type,
+                        actor_id,
+                        Jsonb({"user_id": user_id, "post_item_ids": picks}),
+                        now,
+                    ),
+                )
+
+            ballot_count = self._ballot_count(conn, post_id)
+            counts = self._ballot_counts(conn, post_id)
+
+        return {
+            "post_id": post_id,
+            "ballot": None,
+            "ballot_count": ballot_count,
+            "counts": counts,
+        }
+
+    def extend_ballot_deadline(
+        self,
+        post_id: int,
+        *,
+        extension_hours: int,
+        max_extensions: int,
+        actor_type: PostActor,
+        actor_id: str | None,
+    ) -> dict[str, Any]:
+        now = utcnow()
+        with self.db.connection() as conn, conn:
+            row = conn.execute(
+                "SELECT * FROM posts WHERE id = %s FOR UPDATE",
+                (post_id,),
+            ).fetchone()
+            if row is None:
+                raise PostNotFound(post_id)
+
+            status = PostStatus(row["status"])
+            if status is not PostStatus.REVIEW:
+                raise InvalidPostTransition(
+                    status,
+                    frozenset({PostStatus.REVIEW}),
+                )
+            deadline = row["ballot_deadline_at"]
+            if deadline is None:
+                raise InvalidPostTransition(PostStatus.REVIEW, frozenset())
+
+            used = int(row["ballot_extensions"] or 0)
+            if max_extensions > 0 and used >= max_extensions:
+                raise ExtensionLimitReached(max_extensions, used)
+
+            new_deadline = deadline + timedelta(hours=extension_hours)
+            conn.execute(
+                """
+                UPDATE posts
+                SET ballot_deadline_at = %s, ballot_extensions = %s
+                WHERE id = %s
+                """,
+                (new_deadline, used + 1, post_id),
+            )
+            conn.execute(
+                """
+                INSERT INTO post_events (
+                    post_id, event, actor_type, actor_id, metadata,
+                    created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    post_id,
+                    PostEventType.EXTENDED,
+                    actor_type,
+                    actor_id,
+                    Jsonb(
+                        {
+                            "ballot_extensions": used + 1,
+                            "ballot_deadline_at": _iso_datetime(new_deadline),
+                            "previous_ballot_deadline_at": _iso_datetime(
+                                deadline
+                            ),
+                        }
+                    ),
+                    now,
+                ),
+            )
+
+        return {
+            "post_id": post_id,
+            "status": "review",
+            "ballot_deadline_at": _iso_datetime(new_deadline),
+            "ballot_extensions": used + 1,
+            "max_extensions": max_extensions,
+        }
+
+    def close_ballots(
+        self,
+        post_id: int,
+        *,
+        max_picks: int,
+        min_ballots: int,
+        actor_type: PostActor,
+        actor_id: str | None,
+    ) -> dict[str, Any]:
+        now = utcnow()
+        with self.db.connection() as conn, conn:
+            row = conn.execute(
+                "SELECT * FROM posts WHERE id = %s FOR UPDATE",
+                (post_id,),
+            ).fetchone()
+            if row is None:
+                raise PostNotFound(post_id)
+
+            status = PostStatus(row["status"])
+            closed_statuses = {
+                PostStatus.SELECTED,
+                PostStatus.READY,
+                PostStatus.PUBLISHED,
+            }
+            if status in closed_statuses:
+                return {
+                    "post_id": post_id,
+                    "status": status.value,
+                    "ballot_count": self._ballot_count(conn, post_id),
+                    "selected": self._selected_items(conn, post_id),
+                    "not_chosen": self._not_chosen_ids(conn, post_id),
+                    "closed_at": _iso_datetime(row["closed_at"]),
+                    "already_closed": True,
+                }
+
+            if status is not PostStatus.REVIEW:
+                raise InvalidPostTransition(
+                    status,
+                    frozenset({PostStatus.REVIEW}),
+                )
+            if row["ballot_deadline_at"] is None:
+                raise InvalidPostTransition(PostStatus.REVIEW, frozenset())
+
+            ballot_count = self._ballot_count(conn, post_id)
+            if ballot_count < min_ballots:
+                raise NoQuorum(ballot_count, min_ballots)
+
+            tallied = conn.execute(
+                """
+                SELECT pi.id AS post_item_id
+                FROM post_items pi
+                JOIN post_ballot_items pbi ON pbi.post_item_id = pi.id
+                JOIN news_items ni ON ni.id = pi.news_item_id
+                WHERE pi.post_id = %s AND pi.decision = 'shortlisted'
+                GROUP BY pi.id, pi.rank, ni.created_at
+                HAVING COUNT(DISTINCT pbi.ballot_id) > 0
+                ORDER BY
+                    COUNT(DISTINCT pbi.ballot_id) DESC,
+                    pi.rank ASC NULLS LAST,
+                    ni.created_at ASC,
+                    pi.id ASC
+                LIMIT %s
+                """,
+                (post_id, max_picks),
+            ).fetchall()
+            selected_ids = [int(item["post_item_id"]) for item in tallied]
+
+            if selected_ids:
+                with conn.cursor() as cursor:
+                    cursor.executemany(
+                        """
+                        UPDATE post_items
+                        SET decision = 'selected', position = %s,
+                            decided_at = %s
+                        WHERE id = %s AND post_id = %s
+                        """,
+                        [
+                            (position, now, post_item_id, post_id)
+                            for position, post_item_id in enumerate(
+                                selected_ids,
+                                start=1,
+                            )
+                        ],
+                    )
+            conn.execute(
+                """
+                UPDATE post_items
+                SET decision = 'not_chosen', position = NULL, decided_at = %s
+                WHERE post_id = %s AND decision = 'shortlisted'
+                """,
+                (now, post_id),
+            )
+            closed = conn.execute(
+                """
+                UPDATE posts
+                SET status = 'selected', closed_at = %s, selected_at = %s
+                WHERE id = %s
+                RETURNING *
+                """,
+                (now, now, post_id),
+            ).fetchone()
+            if closed is None:
+                raise PostNotFound(post_id)
+
+            conn.execute(
+                """
+                INSERT INTO post_events (
+                    post_id, event, actor_type, actor_id, metadata,
+                    created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    post_id,
+                    PostEventType.CLOSED,
+                    actor_type,
+                    actor_id,
+                    Jsonb(
+                        {
+                            "ballot_count": ballot_count,
+                            "selected_post_item_ids": selected_ids,
+                            "min_ballots": min_ballots,
+                        }
+                    ),
+                    now,
+                ),
+            )
+
+            selected = self._selected_items(conn, post_id)
+            not_chosen = self._not_chosen_ids(conn, post_id)
+            closed_at = _iso_datetime(closed["closed_at"])
+
+        return {
+            "post_id": post_id,
+            "status": "selected",
+            "ballot_count": ballot_count,
+            "selected": selected,
+            "not_chosen": not_chosen,
+            "closed_at": closed_at,
+            "already_closed": False,
+        }
+
+    def record_bot_state(
+        self,
+        post_id: int,
+        *,
+        reminder_sent: bool | None,
+        deadline_action: str | None,
+        actor_type: PostActor,
+        actor_id: str | None,
+        interaction_id: str | None,
+    ) -> dict[str, Any]:
+        now = utcnow()
+        changed: list[str] = []
+        with self.db.connection() as conn, conn:
+            row = conn.execute(
+                "SELECT * FROM posts WHERE id = %s FOR UPDATE",
+                (post_id,),
+            ).fetchone()
+            if row is None:
+                raise PostNotFound(post_id)
+
+            assignments: list[str] = []
+            params: list[Any] = []
+            if reminder_sent and row["reminder_sent_at"] is None:
+                assignments.append("reminder_sent_at = %s")
+                params.append(now)
+                changed.append("reminder_sent_at")
+                conn.execute(
+                    """
+                    INSERT INTO post_events (
+                        post_id, event, actor_type, actor_id, metadata,
+                        created_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        post_id,
+                        PostEventType.REMINDER_SENT,
+                        actor_type,
+                        actor_id,
+                        Jsonb({"interaction_id": interaction_id}),
+                        now,
+                    ),
+                )
+            if (
+                deadline_action is not None
+                and row["deadline_action_at"] is None
+            ):
+                assignments.append("deadline_action_at = %s")
+                params.append(now)
+                changed.append("deadline_action_at")
+                conn.execute(
+                    """
+                    INSERT INTO post_events (
+                        post_id, event, actor_type, actor_id, metadata,
+                        created_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        post_id,
+                        PostEventType.DEADLINE_ACTION,
+                        actor_type,
+                        actor_id,
+                        Jsonb({"action": deadline_action}),
+                        now,
+                    ),
+                )
+
+            if assignments:
+                params.append(post_id)
+                conn.execute(
+                    f"UPDATE posts SET {', '.join(assignments)} WHERE id = %s",
+                    params,
+                )
+
+        detail = self.get_post_detail(post_id)
+        return {"post": detail, "changed": changed}
