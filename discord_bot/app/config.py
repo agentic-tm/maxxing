@@ -68,9 +68,17 @@ class Settings(BaseSettings):
     shortlist_max_reason_chars: int = Field(default=200, ge=1)
     ballot_window_hours: int = Field(default=48, ge=1)
     ballot_max_picks: int = Field(default=5, ge=1)
-    ballot_min_ballots: int = Field(default=1, ge=0)
+    ballot_min_ballots: int = Field(default=1, ge=1)
     ballot_extension_hours: int = Field(default=24, ge=1)
     ballot_max_extensions: int = Field(default=0, ge=0)
+
+    post_body_tone: str = "casual"
+    post_body_intro_max_chars: int = Field(default=600, ge=1)
+    post_body_item_max_chars: int = Field(default=700, ge=1)
+    post_body_total_max_chars: int = Field(default=5500, ge=1)
+    post_body_ai_temperature: float = Field(default=0.4, ge=0, le=2)
+    post_body_max_attempts: int = Field(default=3, ge=1)
+    post_body_fallback_enabled: bool = True
 
     log_level: str = "INFO"
 

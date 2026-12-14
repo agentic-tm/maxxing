@@ -1,9 +1,12 @@
 from app.services.posts.ballots import BallotService
+from app.services.posts.body import BodyService
 from app.services.posts.lifecycle import PostLifecycle
 from app.services.posts.models import (
     ALLOWED_TRANSITIONS,
+    AlreadyPublished,
     BallotClosed,
     BallotValidationError,
+    BodyFailed,
     BotStateValidationError,
     ExtensionLimitReached,
     InvalidPostTransition,
@@ -28,9 +31,12 @@ from app.services.posts.shortlist import (
 
 __all__ = [
     "ALLOWED_TRANSITIONS",
+    "AlreadyPublished",
     "BallotClosed",
     "BallotService",
     "BallotValidationError",
+    "BodyFailed",
+    "BodyService",
     "BotStateValidationError",
     "ExtensionLimitReached",
     "InvalidPostTransition",

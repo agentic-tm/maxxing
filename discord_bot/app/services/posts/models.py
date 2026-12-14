@@ -133,6 +133,26 @@ class ReviewMessageConflict(Exception):
         )
 
 
+class BodyFailed(RuntimeError):
+    def __init__(self, run_id: int, error: str) -> None:
+        self.run_id = run_id
+        self.error = error
+        super().__init__(error)
+
+
+class AlreadyPublished(Exception):
+    def __init__(
+        self,
+        stored_message_id: str | None,
+        stored_channel_id: str | None,
+    ) -> None:
+        self.stored_message_id = stored_message_id
+        self.stored_channel_id = stored_channel_id
+        super().__init__(
+            f"Post is already published as {stored_message_id!r}"
+        )
+
+
 def validate_transition(
     current_status: PostStatus | str,
     new_status: PostStatus | str,

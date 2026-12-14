@@ -2,6 +2,10 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+import pytest
+from pydantic import ValidationError
+
+from app.config import Settings
 from app.db import Database
 from app.services.posts import (
     BallotService,
@@ -115,6 +119,11 @@ def parse(value):
     return datetime.fromisoformat(value)
 
 
+def test_ballot_min_ballots_must_be_at_least_one():
+    with pytest.raises(ValidationError):
+        Settings(ballot_min_ballots=0)
+
+
 def test_current_prefers_the_review_post(
     client,
     admin_headers,
@@ -205,6 +214,145 @@ def test_candidates_return_shortlisted_items_with_counts(
     assert body["ballot_extensions"] == 0
     assert [item["post_item_id"] for item in body["items"]] == candidates
     assert all(item["vote_count"] == 0 for item in body["items"])
+
+
+def test_results_returns_ballots_and_all_items(
+    client,
+    admin_headers,
+    bot_headers,
+    postgres_url,
+):
+    post_id, candidates = create_review_post(
+        client,
+        admin_headers,
+        bot_headers,
+        postgres_url,
+        count=3,
+    )
+    submit(client, post_id, "user-2", candidates[:2], bot_headers)
+    submit(client, post_id, "user-1", [candidates[0]], bot_headers)
+
+    response = client.get(
+        f"/api/v1/posts/{post_id}/results",
+        headers=admin_headers,
+    )
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["post_id"] == post_id
+    assert body["status"] == "review"
+    assert body["ballot_count"] == 2
+    assert [ballot["user_id"] for ballot in body["ballots"]] == [
+        "user-1",
+        "user-2",
+    ]
+    assert body["ballots"][0]["post_item_ids"] == [candidates[0]]
+    assert body["ballots"][1]["post_item_ids"] == sorted(candidates[:2])
+    items = {item["post_item_id"]: item for item in body["items"]}
+    assert items[candidates[0]]["decision"] == "shortlisted"
+    assert items[candidates[0]]["rank"] == 1
+    assert items[candidates[0]]["vote_count"] == 2
+    assert items[candidates[1]]["vote_count"] == 1
+    assert items[candidates[2]]["vote_count"] == 0
+
+
+def test_results_after_close_include_selected_and_not_chosen(
+    client,
+    admin_headers,
+    bot_headers,
+    postgres_url,
+):
+    post_id, candidates = create_review_post(
+        client,
+        admin_headers,
+        bot_headers,
+        postgres_url,
+        count=3,
+    )
+    submit(client, post_id, "user-1", candidates[:2], bot_headers)
+    client.post(f"/api/v1/posts/{post_id}/close", headers=bot_headers)
+
+    response = client.get(
+        f"/api/v1/posts/{post_id}/results",
+        headers=admin_headers,
+    )
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["status"] == "selected"
+    assert [item["decision"] for item in body["items"]] == [
+        "selected",
+        "selected",
+        "not_chosen",
+    ]
+    assert [item["position"] for item in body["items"]] == [1, 2, None]
+    assert [item["vote_count"] for item in body["items"]] == [1, 1, 0]
+
+
+def test_results_include_pending_items(
+    client,
+    admin_headers,
+    bot_headers,
+    postgres_url,
+):
+    post_id, _ = create_review_post(
+        client,
+        admin_headers,
+        bot_headers,
+        postgres_url,
+        count=2,
+    )
+    pending_id = add_post_item(
+        Database(postgres_url),
+        post_id,
+        title="Late item",
+        url="https://example.com/late",
+    )
+
+    response = client.get(
+        f"/api/v1/posts/{post_id}/results",
+        headers=admin_headers,
+    )
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["items"][0]["post_item_id"] == pending_id
+    assert body["items"][0]["decision"] == "pending"
+    assert body["items"][0]["title"] == "Late item"
+    assert body["items"][0]["url"] == "https://example.com/late"
+    assert body["items"][0]["vote_count"] == 0
+
+
+def test_results_requires_the_admin_token(
+    client,
+    admin_headers,
+    bot_headers,
+    postgres_url,
+):
+    post_id, _ = create_review_post(
+        client,
+        admin_headers,
+        bot_headers,
+        postgres_url,
+    )
+
+    response = client.get(
+        f"/api/v1/posts/{post_id}/results",
+        headers=bot_headers,
+    )
+
+    assert response.status_code == 401
+    assert response.json()["detail"]["code"] == "unauthorized"
+
+
+def test_results_missing_returns_404(client, admin_headers):
+    response = client.get(
+        "/api/v1/posts/999999/results",
+        headers=admin_headers,
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "not_found"
 
 
 def test_empty_ballot_is_rejected(client, admin_headers, bot_headers, postgres_url):
@@ -423,8 +571,8 @@ def test_latest_ballot_wins_and_writes_events(
     assert len(submitted) == 2
     assert submitted[-1]["actor_id"] == user_id
     assert submitted[-1]["metadata"] == {
-        "user_id": user_id,
-        "post_item_ids": candidates[1:],
+        "picks": candidates[1:],
+        "interaction_id": "interaction-1",
     }
 
 
@@ -465,8 +613,8 @@ def test_withdraw_removes_the_ballot_and_writes_one_event(
     ]
     assert len(withdrawn) == 1
     assert withdrawn[0]["metadata"] == {
-        "user_id": user_id,
-        "post_item_ids": sorted(candidates[:2]),
+        "picks": sorted(candidates[:2]),
+        "interaction_id": None,
     }
 
 
@@ -669,7 +817,10 @@ def test_bot_state_deadline_action_is_first_wins(
         if event["event"] == "deadline_action"
     ]
     assert len(events) == 1
-    assert events[0]["metadata"] == {"action": "notify"}
+    assert events[0]["metadata"] == {
+        "action": "notify",
+        "interaction_id": None,
+    }
 
 
 def test_bot_state_invalid_action_returns_domain_422(client, bot_headers):
@@ -743,34 +894,6 @@ def test_close_below_quorum_returns_409_and_changes_nothing(
     assert post["closed_at"] is None
 
 
-def test_close_with_zero_min_ballots_selects_nothing(
-    client,
-    admin_headers,
-    bot_headers,
-    postgres_url,
-    settings,
-):
-    post_id, candidates = create_review_post(
-        client,
-        admin_headers,
-        bot_headers,
-        postgres_url,
-    )
-    install_ballot_service(
-        client,
-        settings.model_copy(update={"ballot_min_ballots": 0}),
-    )
-
-    response = client.post(f"/api/v1/posts/{post_id}/close", headers=bot_headers)
-
-    body = response.json()
-    assert response.status_code == 200
-    assert body["status"] == "selected"
-    assert body["ballot_count"] == 0
-    assert body["selected"] == []
-    assert body["not_chosen"] == candidates
-
-
 def test_close_tallies_by_votes_then_rank(
     client,
     admin_headers,
@@ -812,6 +935,7 @@ def test_close_tallies_by_votes_then_rank(
     assert len(decisions) == 1
     assert decisions[0]["metadata"] == {
         "ballot_count": 2,
+        "selected_count": 3,
         "selected_post_item_ids": candidates,
         "min_ballots": 1,
     }

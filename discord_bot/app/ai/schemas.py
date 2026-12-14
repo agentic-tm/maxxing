@@ -86,3 +86,42 @@ class ShortlistResult:
     model: str
     prompt_tokens: int = 0
     completion_tokens: int = 0
+
+
+class BodyDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    intro: str = Field(min_length=1, max_length=2000)
+
+
+@dataclass(frozen=True)
+class BodyItem:
+    post_item_id: int
+    title: str
+    summary: str
+    url: str
+    canonical_url: str
+    tags: list[str]
+    source: str
+    item_date: datetime
+    blurb: str | None = None
+
+
+@dataclass(frozen=True)
+class BodyRequest:
+    period_start: date
+    period_end: date
+    tone: str
+    items: list[BodyItem]
+    intro_max_chars: int = 600
+    item_max_chars: int = 700
+    temperature: float = 0.4
+    max_attempts: int = 3
+
+
+@dataclass
+class BodyResult:
+    draft: BodyDraft
+    model: str
+    prompt_tokens: int = 0
+    completion_tokens: int = 0

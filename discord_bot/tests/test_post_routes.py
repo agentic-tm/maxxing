@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+from fastapi.testclient import TestClient
+
 from app.db import Database
 from app.services.posts import (
     PostActor,
@@ -303,3 +305,32 @@ def test_review_message_on_collecting_post_returns_409(
     assert detail["code"] == "invalid_state"
     assert detail["context"]["current_status"] == "collecting"
     assert detail["context"]["allowed_statuses"] == ["review"]
+
+
+def test_unhandled_error_returns_the_domain_shape(
+    client,
+    bot_headers,
+    monkeypatch,
+):
+    def boom():
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(
+        client.app.state.post_repository,
+        "get_current_post",
+        boom,
+    )
+    failing_client = TestClient(
+        client.app,
+        raise_server_exceptions=False,
+    )
+
+    response = failing_client.get(
+        "/api/v1/posts/current",
+        headers=bot_headers,
+    )
+
+    detail = response.json()["detail"]
+    assert response.status_code == 500
+    assert detail["code"] == "internal_error"
+    assert detail["context"] == {}

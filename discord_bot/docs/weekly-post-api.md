@@ -4,7 +4,7 @@ Status: ready for bot review
 Owner: backend
 Source decisions: [weekly-post-backend-plan.md](weekly-post-backend-plan.md), [.scratch/weekly-post-pipeline](../.scratch/weekly-post-pipeline/map.md)
 Bot plan: [weekly-post-bot-plan.md](weekly-post-bot-plan.md)
-Last updated: 2026-12-04
+Last updated: 2026-12-14
 
 ## Scope
 
@@ -434,7 +434,7 @@ Returns the review candidates and live vote counts. The endpoint returns items w
 
 Auth: admin.
 
-Returns the ballot audit and item decisions. It is available in every status. It includes Discord user IDs and picks. The items list includes every attached item, including `pending`, `filtered_out`, and `duplicate`, ordered by decision and rank.
+Returns the ballot audit and item decisions. It is available in every status. It includes Discord user IDs and picks. The items list includes every attached item, including `pending`, `filtered_out`, and `duplicate`. Items are ordered by decision in the order `pending`, `shortlisted`, `selected`, `not_chosen`, `filtered_out`, `duplicate`, then rank ascending, then `post_item_id` ascending. Pending items use the current news item title and URL because they have no snapshots.
 
 ```json
 {
@@ -990,11 +990,11 @@ Returns the build version, email queue counts, processor state, Post counts by s
 | 409 | `ballot_closed` | A ballot arrives after the deadline. | `ballot_deadline_at`. |
 | 409 | `idempotency_conflict` | The same key is reused with a different request. | Empty. |
 | 409 | `idempotency_in_progress` | The first request with this key is still running. | Empty. Sends `Retry-After: 1`. |
-| 422 | `validation_error` | Ballot picks are invalid. | `reason`, or `errors`. |
+| 422 | `validation_error` | Domain validation failed for a ballot, bot-state field, or Idempotency-Key. | Field-specific. Ballot errors include `reason` and may include `max_picks` or the invalid IDs. Bot-state errors include `reason` or `deadline_action` with `allowed`. An invalid key includes `reason=invalid_idempotency_key`. |
 | 500 | `server_misconfigured` | A required token is not configured. | `variable`. |
 | 500 | `internal_error` | Unexpected server error. | Empty. |
 | 502 | `shortlist_failed` | Every AI batch failed and fallback is disabled. | `run_id`, `error`. |
-| 502 | `body_failed` | The AI intro failed and fallback is disabled. | `error`. |
+| 502 | `body_failed` | The AI intro failed and fallback is disabled. | `run_id`, `error`. |
 
 Pydantic request shape errors return the standard FastAPI 422 body, where `detail` is a list. The bot should treat both shapes as validation failures.
 
@@ -1042,22 +1042,21 @@ The backend writes one `post_events` row for every lifecycle change. It writes o
 | `review_posted` | Review message | `message_id`, `channel_id`, `ballot_deadline_at`. |
 | `ballot_submitted` | Ballot PUT | `picks`, `interaction_id`. |
 | `ballot_withdrawn` | Ballot DELETE | `picks`, `interaction_id`. |
-| `extended` | Extend | `ballot_extensions`, `ballot_deadline_at`. |
+| `extended` | Extend | `ballot_extensions`, `ballot_deadline_at`, `previous_ballot_deadline_at`. |
 | `reminder_sent` | Bot state | `interaction_id`. |
 | `deadline_action` | Bot state | `action`, `interaction_id`. |
-| `closed` | Close | `ballot_count`, `selected_count`. |
-| `body_generated` | Body | `run_id`, `mode`. |
+| `closed` | Close | `ballot_count`, `selected_count`, `selected_post_item_ids`, `min_ballots`. |
+| `body_generated` | Body | `run_id`, `mode`, `item_count`. |
 | `published` | Publish | `message_id`, `channel_id`. |
 | `cancelled` | Cancel, no-news shortlist | `reason`. |
-| `failed` | Unexpected lifecycle failure | `action`, `error`. |
 
-`actor_type` is `bot`, `admin`, `scheduler`, or `system`. It comes from the token that called the route, except the host scheduler, which identifies itself as `scheduler`. The startup bootstrap writes `system`. `actor_id` is the Discord user ID from `X-Actor-Id` or the ballot path, otherwise null.
+`actor_type` is `bot`, `admin`, `scheduler`, or `system`. It comes from the token that called the route, except the host scheduler, which identifies itself as `scheduler`. The startup bootstrap writes `system`. `actor_id` is the Discord user ID from `X-Actor-Id` or the ballot path, otherwise null. The application logging phase adds a `failed` event for unexpected lifecycle failures; the current build does not write it.
 
 ## OpenAPI
 
-FastAPI serves `/openapi.json` and `/docs`. The Pydantic request and response models carry examples, so the OpenAPI document is the executable contract.
+FastAPI serves `/openapi.json` and `/docs`. Request bodies use Pydantic models. Response bodies are documented in this file; the app does not yet publish response schemas or examples in OpenAPI.
 
-If this document and the OpenAPI schema disagree, the OpenAPI schema is the source of truth. Update this document in the same change that updates the schema.
+If a generated OpenAPI schema and this document disagree, the generated schema is the source of truth. Update this document in the same change that updates the schema.
 
 ## Bot review checklist
 

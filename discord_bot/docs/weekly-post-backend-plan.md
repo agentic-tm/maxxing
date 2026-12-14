@@ -4,7 +4,7 @@ Owner: backend
 Source of truth: [Wayfinder map](../.scratch/weekly-post-pipeline/map.md)
 Team questions: [open-questions.md](open-questions.md)
 Bot plan: [weekly-post-bot-plan.md](weekly-post-bot-plan.md)
-Last updated: 2026-12-13
+Last updated: 2026-12-14
 
 ## Mission
 
@@ -132,7 +132,7 @@ Done when:
 
 ## Phase B4: Ballots, deadlines, and close
 
-Status: complete. Verified with the full suite and a real HTTP flow on a disposable database that shortlisted, recorded the review message, submitted and withdrew ballots, extended the deadline, recorded bot markers, closed, and replayed close.
+Status: complete. Verified with the full suite and a real HTTP flow on a disposable database that shortlisted, recorded the review message, submitted and withdrew ballots, extended the deadline, recorded bot markers, closed, and replayed close. A follow-up added `GET /posts/{id}/results` and aligned the ballot, deadline, and close audit metadata with the contract.
 
 - [x] Add `GET /posts/current`, `GET /posts/collecting`, `GET /posts/{id}`, and `GET /posts/{id}/candidates`.
 - [x] Add ballot submit and withdraw endpoints using `post_item_id`.
@@ -161,16 +161,18 @@ Done when:
 
 ## Phase B5: Body, preview, and publish
 
-- [ ] Implement the AI intro with selected snapshots only.
-- [ ] Use stored summaries for items and casual tone for the intro.
-- [ ] Add deterministic fallback intro.
-- [ ] Store `body_intro`, rendered `body`, mode, model, tokens, and `post_body_runs`.
-- [ ] Add nullable `post_items.blurb` for the future AI blurb feature.
-- [ ] Add `POST /posts/{id}/body`.
-- [ ] Add `POST /posts/{id}/publish` with message ID and channel ID.
-- [ ] Make publish idempotent by message ID.
-- [ ] Add cancel. Recovery uses the existing body and publish endpoints.
-- [ ] Add tests for intro success, fallback, variable item count, preview shape, publish retry, and recovery.
+Status: complete. Verified with the full suite, a real HTTP flow that generated, regenerated, published, replayed publish, and cancelled a Post, and a live body intro probe against OpenCode Go with `deepseek-v4.1-flash`. The follow-up contract alignment enforces `BALLOT_MIN_BALLOTS` at 1 or more and returns the `internal_error` domain shape for unhandled errors.
+
+- [x] Implement the AI intro with selected snapshots only.
+- [x] Use stored summaries for items and casual tone for the intro.
+- [x] Add deterministic fallback intro.
+- [x] Store `body_intro`, rendered `body`, mode, model, tokens, and `post_body_runs`.
+- [x] Use the existing nullable `post_items.blurb` for the future AI blurb feature. It is already present in migration 0002.
+- [x] Add `POST /posts/{id}/body`.
+- [x] Add `POST /posts/{id}/publish` with message ID and channel ID.
+- [x] Make publish idempotent by message ID.
+- [x] Add cancel. Recovery uses the existing body and publish endpoints.
+- [x] Add tests for intro success, fallback, variable item count, preview shape, publish retry, and recovery.
 
 References: [06 body](../.scratch/weekly-post-pipeline/issues/06-backend-body-generation.md), [10 final post](../.scratch/weekly-post-pipeline/issues/10-bot-final-post-and-recovery.md).
 

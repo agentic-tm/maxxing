@@ -4,6 +4,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
 from app.ai.client import build_ai_client
 from app.api import digests, emails, events, ingest, posts
@@ -13,6 +14,7 @@ from app.services.digest import DigestService
 from app.services.idempotency import IdempotencyStore
 from app.services.posts import (
     BallotService,
+    BodyService,
     PostLifecycle,
     PostRepository,
     ShortlistService,
@@ -62,6 +64,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings,
         )
         ballot_service = BallotService(post_repository, settings)
+        body_service = BodyService(post_repository, settings, client)
         idempotency_store = IdempotencyStore(db)
 
         app.state.db = db
@@ -72,6 +75,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.post_lifecycle = post_lifecycle
         app.state.shortlist_service = shortlist_service
         app.state.ballot_service = ballot_service
+        app.state.body_service = body_service
         app.state.idempotency_store = idempotency_store
 
         if not settings.disable_processor:
@@ -114,6 +118,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 int(active_post["id"]) if active_post is not None else None
             ),
         }
+
+    @app.exception_handler(Exception)
+    async def internal_error(request: Request, exc: Exception) -> JSONResponse:
+        logger.exception(
+            "Unhandled error method=%s path=%s",
+            request.method,
+            request.url.path,
+        )
+        return JSONResponse(
+            status_code=500,
+            content={
+                "detail": {
+                    "code": "internal_error",
+                    "message": "Internal server error",
+                    "context": {},
+                }
+            },
+        )
 
     app.include_router(ingest.router, prefix="/api/v1")
     app.include_router(digests.router, prefix="/api/v1")

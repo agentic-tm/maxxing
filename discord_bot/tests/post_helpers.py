@@ -4,11 +4,21 @@ import itertools
 from datetime import datetime, timezone
 from typing import Any
 
-from app.ai.schemas import ShortlistDraft, ShortlistRankDraft, ShortlistResult
+from app.ai.schemas import (
+    BodyDraft,
+    BodyResult,
+    ShortlistDraft,
+    ShortlistRankDraft,
+    ShortlistResult,
+)
 from app.db import Database
 from app.services.posts.repository import PostRepository
 
 _counter = itertools.count(1)
+REVIEW_MESSAGE = {
+    "message_id": "1180000000000000000",
+    "channel_id": "1170000000000000000",
+}
 
 
 def add_post_item(
@@ -94,6 +104,118 @@ class FakeAIClient:
         return None
 
 
+class FakeBodyAIClient:
+    name = "fake-body-model"
+
+    def __init__(self, responder) -> None:
+        self.responder = responder
+        self.requests = []
+
+    async def generate_body_intro(self, request) -> BodyResult:
+        self.requests.append(request)
+        outcome = self.responder(request, len(self.requests))
+        if isinstance(outcome, Exception):
+            raise outcome
+        return BodyResult(
+            draft=BodyDraft(intro=outcome),
+            model=self.name,
+            prompt_tokens=20,
+            completion_tokens=8,
+        )
+
+    async def rank_shortlist(self, request):
+        raise NotImplementedError
+
+    async def summarize(self, request):
+        raise NotImplementedError
+
+    async def aclose(self) -> None:
+        return None
+
+
+def body_says(text: str):
+    def responder(request, call):
+        return text
+
+    return responder
+
+
+def body_changes(first: str, second: str):
+    def responder(request, call):
+        return first if call == 1 else second
+
+    return responder
+
+
+def fail_body(request, call):
+    raise RuntimeError("body model unavailable")
+
+
+def create_review_post(
+    client,
+    admin_headers,
+    bot_headers,
+    postgres_url,
+    *,
+    count=1,
+    record=True,
+):
+    post = client.app.state.post_repository.get_collecting_post()
+    for index in range(1, count + 1):
+        add_post_item(
+            Database(postgres_url),
+            post["id"],
+            title=f"Item {index}",
+            url=f"https://example.com/item-{index}",
+            created_at=datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc),
+        )
+
+    response = client.post(
+        f"/api/v1/posts/{post['id']}/shortlist",
+        headers=admin_headers,
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    post_id = body["post"]["id"]
+    candidates = [candidate["post_item_id"] for candidate in body["candidates"]]
+    if record:
+        recorded = client.post(
+            f"/api/v1/posts/{post_id}/review-message",
+            json=REVIEW_MESSAGE,
+            headers=bot_headers,
+        )
+        assert recorded.status_code == 200, recorded.text
+    return post_id, candidates
+
+
+def create_selected_post(
+    client,
+    admin_headers,
+    bot_headers,
+    postgres_url,
+    *,
+    count=1,
+    pick_count=None,
+):
+    post_id, candidates = create_review_post(
+        client,
+        admin_headers,
+        bot_headers,
+        postgres_url,
+        count=count,
+    )
+    picks = candidates if pick_count is None else candidates[:pick_count]
+    ballot = client.put(
+        f"/api/v1/posts/{post_id}/ballots/1",
+        json={"post_item_ids": picks},
+        headers=bot_headers,
+    )
+    assert ballot.status_code == 200, ballot.text
+    closed = client.post(f"/api/v1/posts/{post_id}/close", headers=bot_headers)
+    assert closed.status_code == 200, closed.text
+    return post_id, candidates
+
+
 def rank_all(
     *,
     scores: dict[int, int] | None = None,
@@ -153,6 +275,20 @@ def events_for(db: Database, post_id: int) -> list[dict[str, Any]]:
             """
             SELECT *
             FROM post_events
+            WHERE post_id = %s
+            ORDER BY id ASC
+            """,
+            (post_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def body_runs_for(db: Database, post_id: int) -> list[dict[str, Any]]:
+    with db.connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT *
+            FROM post_body_runs
             WHERE post_id = %s
             ORDER BY id ASC
             """,

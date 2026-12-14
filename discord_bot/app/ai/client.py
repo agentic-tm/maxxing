@@ -11,13 +11,18 @@ import httpx
 from pydantic import ValidationError
 
 from app.ai.prompts import (
+    BODY_SYSTEM_PROMPT,
     SHORTLIST_SYSTEM_PROMPT,
     SYSTEM_PROMPT,
+    build_body_prompt,
     build_shortlist_prompt,
     build_user_prompt,
 )
 from app.ai.schemas import (
     AIResult,
+    BodyDraft,
+    BodyRequest,
+    BodyResult,
     DigestDraft,
     DigestRequest,
     NewsItemDraft,
@@ -46,6 +51,8 @@ class AIClient(Protocol):
     async def summarize(self, request: DigestRequest) -> AIResult: ...
 
     async def rank_shortlist(self, request: ShortlistRequest) -> ShortlistResult: ...
+
+    async def generate_body_intro(self, request: BodyRequest) -> BodyResult: ...
 
     async def aclose(self) -> None: ...
 
@@ -96,6 +103,19 @@ class MockAIClient:
         ]
         return ShortlistResult(
             draft=ShortlistDraft(items=items),
+            model=self.name,
+        )
+
+    async def generate_body_intro(self, request: BodyRequest) -> BodyResult:
+        titles = [item.title.strip() for item in request.items if item.title]
+        if not titles:
+            intro = "This week in Timișoara tech."
+        elif len(titles) == 1:
+            intro = f"This week in Timișoara tech: {titles[0]}."
+        else:
+            intro = f"This week in Timișoara tech: {', '.join(titles[:3])}."
+        return BodyResult(
+            draft=BodyDraft(intro=intro[: request.intro_max_chars]),
             model=self.name,
         )
 
@@ -179,6 +199,28 @@ class LiveAIClient:
         except ValidationError as exc:
             raise AIError(f"AI output did not match the schema: {exc}") from exc
         return ShortlistResult(
+            draft=draft,
+            model=model,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+        )
+
+    async def generate_body_intro(self, request: BodyRequest) -> BodyResult:
+        payload, model, prompt_tokens, completion_tokens = await self._complete_json(
+            messages=[
+                {"role": "system", "content": BODY_SYSTEM_PROMPT},
+                {"role": "user", "content": build_body_prompt(request)},
+            ],
+            temperature=request.temperature,
+            schema_name="weekly_body_intro",
+            schema=BodyDraft.model_json_schema(),
+            max_attempts=request.max_attempts,
+        )
+        try:
+            draft = BodyDraft.model_validate(payload)
+        except ValidationError as exc:
+            raise AIError(f"AI output did not match the schema: {exc}") from exc
+        return BodyResult(
             draft=draft,
             model=model,
             prompt_tokens=prompt_tokens,

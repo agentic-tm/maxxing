@@ -126,6 +126,31 @@ class PostLifecycle:
             actor_id=actor_id,
         )
 
+    def cancel(
+        self,
+        post_id: int,
+        *,
+        reason: str,
+        actor_type: PostActor = PostActor.ADMIN,
+        actor_id: str | None = None,
+    ) -> dict[str, Any]:
+        result = self.repository.cancel_post(
+            post_id,
+            reason=reason,
+            actor_type=actor_type,
+            actor_id=actor_id,
+        )
+        previous_status = result.pop("previous_status")
+        replacement_post_id = None
+        if (
+            previous_status == PostStatus.COLLECTING.value
+            and not result["already_cancelled"]
+        ):
+            replacement = self.ensure_collecting_post(reason="cancel")
+            replacement_post_id = int(replacement["id"])
+        result["replacement_post_id"] = replacement_post_id
+        return result
+
     def transition(
         self,
         post_id: int,

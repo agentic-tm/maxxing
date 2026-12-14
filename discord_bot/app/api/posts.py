@@ -11,8 +11,10 @@ from app.api.errors import domain_error
 from app.api.idempotency import IdempotentResult, run_idempotent
 from app.services.idempotency import fingerprint_request
 from app.services.posts.models import (
+    AlreadyPublished,
     BallotClosed,
     BallotValidationError,
+    BodyFailed,
     BotStateValidationError,
     ExtensionLimitReached,
     InvalidPostTransition,
@@ -39,6 +41,15 @@ class BallotBody(BaseModel):
 class BotStateBody(BaseModel):
     reminder_sent: bool | None = None
     deadline_action: str | None = None
+
+
+class PublishBody(BaseModel):
+    message_id: str = Field(min_length=1, max_length=100)
+    channel_id: str = Field(min_length=1, max_length=100)
+
+
+class CancelBody(BaseModel):
+    reason: str | None = None
 
 
 def _invalid_state(exc: InvalidPostTransition):
@@ -112,6 +123,32 @@ def _no_quorum(exc: NoQuorum):
     )
 
 
+def _body_failed(exc: BodyFailed):
+    return domain_error(
+        502,
+        "body_failed",
+        "Body generation failed",
+        {"run_id": exc.run_id, "error": exc.error},
+    )
+
+
+def _already_published(exc: AlreadyPublished):
+    return domain_error(
+        409,
+        "already_published",
+        "The Post is already published",
+        {
+            "published_message_id": exc.stored_message_id,
+            "published_channel_id": exc.stored_channel_id,
+        },
+    )
+
+
+def _cancel_reason(reason: str | None) -> str:
+    cleaned = (reason or "").strip()
+    return cleaned[:200] or "admin"
+
+
 @router.get("/current")
 async def get_current_post(
     request: Request,
@@ -175,6 +212,18 @@ async def get_candidates(
         "ballot_extensions": detail["ballot_extensions"],
         "items": items,
     }
+
+
+@router.get("/{post_id}/results")
+async def get_results(
+    post_id: int,
+    request: Request,
+    ctx: AuthContext = Depends(require_admin_token),
+) -> dict:
+    result = request.app.state.post_repository.get_results(post_id)
+    if result is None:
+        raise _not_found()
+    return result
 
 
 @router.get("/{post_id}")
@@ -513,6 +562,139 @@ async def record_review_message(
         request_hash=fingerprint_request(
             "POST",
             f"/api/v1/posts/{post_id}/review-message",
+            body,
+        ),
+        ttl_hours=settings.idempotency_ttl_hours,
+        action=action,
+    )
+    return _response(result)
+
+
+@router.post("/{post_id}/body")
+async def generate_body(
+    post_id: int,
+    request: Request,
+    ctx: AuthContext = Depends(require_bot_token),
+    idempotency_key: str | None = Header(
+        default=None,
+        alias="Idempotency-Key",
+    ),
+) -> JSONResponse:
+    settings = request.app.state.settings
+    service = request.app.state.body_service
+
+    async def action():
+        try:
+            result = await service.generate(
+                post_id,
+                actor_type=ctx.actor_type,
+                actor_id=ctx.actor_id,
+            )
+        except PostNotFound:
+            raise _not_found()
+        except InvalidPostTransition as exc:
+            raise _invalid_state(exc)
+        except BodyFailed as exc:
+            raise _body_failed(exc)
+        return 200, result
+
+    result = await run_idempotent(
+        request.app.state.idempotency_store,
+        scope="posts.body",
+        key=idempotency_key,
+        request_hash=fingerprint_request(
+            "POST",
+            f"/api/v1/posts/{post_id}/body",
+            None,
+        ),
+        ttl_hours=settings.idempotency_ttl_hours,
+        action=action,
+    )
+    return _response(result)
+
+
+@router.post("/{post_id}/publish")
+async def publish_post(
+    post_id: int,
+    body: PublishBody,
+    request: Request,
+    ctx: AuthContext = Depends(require_bot_token),
+    idempotency_key: str | None = Header(
+        default=None,
+        alias="Idempotency-Key",
+    ),
+) -> JSONResponse:
+    settings = request.app.state.settings
+    service = request.app.state.body_service
+
+    async def action():
+        try:
+            result = service.publish(
+                post_id,
+                body.message_id,
+                body.channel_id,
+                actor_type=ctx.actor_type,
+                actor_id=ctx.actor_id,
+            )
+        except PostNotFound:
+            raise _not_found()
+        except InvalidPostTransition as exc:
+            raise _invalid_state(exc)
+        except AlreadyPublished as exc:
+            raise _already_published(exc)
+        return 200, result
+
+    result = await run_idempotent(
+        request.app.state.idempotency_store,
+        scope="posts.publish",
+        key=idempotency_key,
+        request_hash=fingerprint_request(
+            "POST",
+            f"/api/v1/posts/{post_id}/publish",
+            body,
+        ),
+        ttl_hours=settings.idempotency_ttl_hours,
+        action=action,
+    )
+    return _response(result)
+
+
+@router.post("/{post_id}/cancel")
+async def cancel_post(
+    post_id: int,
+    request: Request,
+    body: CancelBody | None = None,
+    ctx: AuthContext = Depends(require_admin_token),
+    idempotency_key: str | None = Header(
+        default=None,
+        alias="Idempotency-Key",
+    ),
+) -> JSONResponse:
+    settings = request.app.state.settings
+    lifecycle = request.app.state.post_lifecycle
+    reason = _cancel_reason(body.reason if body else None)
+
+    async def action():
+        try:
+            result = lifecycle.cancel(
+                post_id,
+                reason=reason,
+                actor_type=ctx.actor_type,
+                actor_id=ctx.actor_id,
+            )
+        except PostNotFound:
+            raise _not_found()
+        except InvalidPostTransition as exc:
+            raise _invalid_state(exc)
+        return 200, result
+
+    result = await run_idempotent(
+        request.app.state.idempotency_store,
+        scope="posts.cancel",
+        key=idempotency_key,
+        request_hash=fingerprint_request(
+            "POST",
+            f"/api/v1/posts/{post_id}/cancel",
             body,
         ),
         ttl_hours=settings.idempotency_ttl_hours,
