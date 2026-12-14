@@ -65,8 +65,11 @@ Backend identifiers are integers. Discord user, message, channel, and guild IDs 
 | `Idempotency-Key` | No | Replay a completed mutation safely. |
 | `X-Interaction-Id` | No | Discord interaction ID for audit. |
 | `X-Actor-Id` | No | Discord user ID for audit. |
+| `X-Request-Id` | No | Correlates the request with backend logs. |
 
 The bot should send `X-Interaction-Id` and `X-Actor-Id` on every mutation that comes from a Discord interaction. The backend records them in `post_events` and `post_ballot_events` when present. For ballot routes, the `user_id` path segment is the actor ID.
+
+The backend accepts `X-Request-Id` when it has 1 to 200 printable characters, otherwise it generates one. Every response returns the ID in the `X-Request-Id` header, and every log line for the request and its AI calls carries it.
 
 ### Idempotency
 
@@ -1028,6 +1031,8 @@ Every value is an environment variable with a safe default.
 | `POST_BODY_AI_TEMPERATURE` | `0.4` | Model temperature. |
 | `POST_BODY_MAX_ATTEMPTS` | `3` | Attempts before fallback. |
 | `POST_BODY_FALLBACK_ENABLED` | `true` | Allow a deterministic intro. |
+| `LOG_LEVEL` | `INFO` | Root log level. |
+| `LOG_FORMAT` | `text` | `text` for local development, `json` for production. |
 
 The backend validates these settings at startup. `BALLOT_MAX_PICKS`, `BALLOT_MIN_BALLOTS`, and `SHORTLIST_CANDIDATE_COUNT` must be at least 1.
 
@@ -1049,8 +1054,9 @@ The backend writes one `post_events` row for every lifecycle change. It writes o
 | `body_generated` | Body | `run_id`, `mode`, `item_count`. |
 | `published` | Publish | `message_id`, `channel_id`. |
 | `cancelled` | Cancel, no-news shortlist | `reason`. |
+| `failed` | Unexpected lifecycle failure | `action`, `error`, `request_id` when the request has one. |
 
-`actor_type` is `bot`, `admin`, `scheduler`, or `system`. It comes from the token that called the route, except the host scheduler, which identifies itself as `scheduler`. The startup bootstrap writes `system`. `actor_id` is the Discord user ID from `X-Actor-Id` or the ballot path, otherwise null. The application logging phase adds a `failed` event for unexpected lifecycle failures; the current build does not write it.
+`actor_type` is `bot`, `admin`, `scheduler`, or `system`. It comes from the token that called the route, except the host scheduler, which identifies itself as `scheduler`. The startup bootstrap writes `system`. `actor_id` is the Discord user ID from `X-Actor-Id` or the ballot path, otherwise null. Unexpected lifecycle failures write a `failed` event with the action and the error text, plus the request ID when the request has one. Expected validation errors do not write a `failed` event.
 
 ## OpenAPI
 

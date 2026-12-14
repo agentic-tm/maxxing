@@ -59,6 +59,8 @@ def require_bot_token(
     else:
         raise _unauthorized()
 
+    request.state.actor_type = actor_type.value
+    request.state.actor_id = x_actor_id
     return AuthContext(
         actor_type=actor_type,
         actor_id=x_actor_id,
@@ -84,6 +86,8 @@ def require_admin_token(
     token = _bearer_token(authorization)
     if token is None or not secrets.compare_digest(token, settings.admin_token):
         raise _unauthorized()
+    request.state.actor_type = PostActor.ADMIN.value
+    request.state.actor_id = x_actor_id
     return AuthContext(
         actor_type=PostActor.ADMIN,
         actor_id=x_actor_id,

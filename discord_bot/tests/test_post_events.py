@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import pytest
 
 from app.db import Database
+from app.log_config import request_id_var
 from app.services.posts import (
     PostActor,
     PostEventType,
@@ -132,29 +133,126 @@ def test_transition_logs_structured_fields(postgres_url, settings, caplog):
             actor_id="admin-9",
         )
 
-    messages = [
-        record.getMessage()
+    records = [
+        record
         for record in caplog.records
-        if "post_transition" in record.getMessage()
+        if getattr(record, "event", None) == "post_transition"
     ]
-    assert messages
-    message = messages[-1]
-    for field in (
-        "post_id=",
-        "status=",
-        "action=",
-        "actor_type=",
-        "actor_id=",
-        "outcome=",
-        "duration_ms=",
-    ):
-        assert field in message
-    assert f"post_id={post['id']}" in message
-    assert "status=review" in message
-    assert "action=shortlisted" in message
-    assert "actor_type=admin" in message
-    assert "actor_id=admin-9" in message
-    assert "outcome=ok" in message
+    assert records
+    fields = records[-1].fields
+    assert fields["post_id"] == post["id"]
+    assert fields["status"] == "review"
+    assert fields["action"] == "shortlisted"
+    assert fields["actor_type"] == "admin"
+    assert fields["actor_id"] == "admin-9"
+    assert fields["outcome"] == "ok"
+    assert fields["duration_ms"] >= 0
+    assert fields["request_id"] == "-"
+
+
+def test_transition_log_includes_the_request_id(postgres_url, settings, caplog):
+    lifecycle = build_lifecycle(postgres_url, settings)
+    post = lifecycle.ensure_collecting_post()
+
+    token = request_id_var.set("req-transition")
+    try:
+        with caplog.at_level(
+            logging.INFO,
+            logger="app.services.posts.lifecycle",
+        ):
+            lifecycle.transition(
+                post["id"],
+                PostStatus.REVIEW,
+                expected_status=PostStatus.COLLECTING,
+                event=PostEventType.SHORTLISTED,
+                actor_type=PostActor.ADMIN,
+            )
+    finally:
+        request_id_var.reset(token)
+
+    records = [
+        record
+        for record in caplog.records
+        if getattr(record, "event", None) == "post_transition"
+    ]
+    assert records[-1].fields["request_id"] == "req-transition"
+
+
+def test_transition_records_failed_event_on_unexpected_error(
+    postgres_url,
+    settings,
+    monkeypatch,
+    caplog,
+):
+    db = Database(postgres_url)
+    lifecycle = build_lifecycle(postgres_url, settings)
+    post = lifecycle.ensure_collecting_post()
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("db exploded")
+
+    monkeypatch.setattr(lifecycle.repository, "transition", boom)
+
+    token = request_id_var.set("req-failed")
+    try:
+        with caplog.at_level(
+            logging.INFO,
+            logger="app.services.posts.lifecycle",
+        ):
+            with pytest.raises(RuntimeError, match="db exploded"):
+                lifecycle.transition(
+                    post["id"],
+                    PostStatus.REVIEW,
+                    expected_status=PostStatus.COLLECTING,
+                    event=PostEventType.SHORTLISTED,
+                    actor_type=PostActor.ADMIN,
+                    actor_id="admin-1",
+                )
+    finally:
+        request_id_var.reset(token)
+
+    failed = [
+        event for event in events_for(db, post["id"]) if event["event"] == "failed"
+    ]
+    assert len(failed) == 1
+    assert failed[0]["actor_type"] == "admin"
+    assert failed[0]["actor_id"] == "admin-1"
+    assert failed[0]["metadata"] == {
+        "action": "shortlisted",
+        "error": "db exploded",
+        "request_id": "req-failed",
+    }
+    assert lifecycle.repository.get_post(post["id"])["status"] == "collecting"
+
+    records = [
+        record
+        for record in caplog.records
+        if getattr(record, "event", None) == "post_transition"
+    ]
+    assert records[-1].fields["status"] == "unknown"
+    assert records[-1].fields["outcome"] == "error"
+    assert records[-1].fields["request_id"] == "req-failed"
+
+
+def test_record_failure_ignores_a_missing_post(postgres_url, settings):
+    db = Database(postgres_url)
+    lifecycle = build_lifecycle(postgres_url, settings)
+
+    lifecycle.repository.record_failure(
+        999999,
+        action="closed",
+        actor_type=PostActor.SYSTEM,
+        actor_id=None,
+        error="missing",
+        request_id="req-missing",
+    )
+
+    with db.connection() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) AS count FROM post_events WHERE post_id = %s",
+            (999999,),
+        ).fetchone()
+    assert row["count"] == 0
 
 
 def test_healthz_reports_post_counts_and_active_post(client):

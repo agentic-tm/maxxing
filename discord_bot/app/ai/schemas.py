@@ -30,6 +30,7 @@ class DigestRequest:
     text: str
     links: list[LinkCandidate] = field(default_factory=list)
     max_items: int = 8
+    batch: int | None = None
 
 
 @dataclass
@@ -78,6 +79,8 @@ class ShortlistRequest:
     max_reason_chars: int = 200
     temperature: float = 0.2
     max_attempts: int = 3
+    post_id: int | None = None
+    batch: int | None = None
 
 
 @dataclass
@@ -117,6 +120,7 @@ class BodyRequest:
     item_max_chars: int = 700
     temperature: float = 0.4
     max_attempts: int = 3
+    post_id: int | None = None
 
 
 @dataclass

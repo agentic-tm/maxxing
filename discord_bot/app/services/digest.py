@@ -110,7 +110,7 @@ class DigestService:
             )
 
         results = []
-        for chunk in chunks:
+        for batch_index, chunk in enumerate(chunks, start=1):
             results.append(
                 await self.client.summarize(
                     DigestRequest(
@@ -118,6 +118,7 @@ class DigestService:
                         text=chunk,
                         links=links,
                         max_items=self.max_items,
+                        batch=batch_index,
                     )
                 )
             )

@@ -7,6 +7,7 @@ from datetime import date, datetime
 from typing import Any
 
 from app.config import Settings
+from app.log_config import current_request_id, log_event
 from app.services.posts.models import (
     ALLOWED_TRANSITIONS,
     InvalidPostTransition,
@@ -37,16 +38,17 @@ def log_post_transition(
     outcome: str,
     duration_ms: float,
 ) -> None:
-    logger.info(
-        "post_transition post_id=%s status=%s action=%s actor_type=%s "
-        "actor_id=%s outcome=%s duration_ms=%s",
-        post_id,
-        status,
-        action,
-        actor_type.value,
-        actor_id,
-        outcome,
-        duration_ms,
+    log_event(
+        logger,
+        logging.INFO,
+        "post_transition",
+        post_id=post_id,
+        status=status,
+        action=action,
+        actor_type=actor_type.value,
+        actor_id=actor_id,
+        outcome=outcome,
+        duration_ms=duration_ms,
     )
 
 
@@ -201,6 +203,33 @@ class PostLifecycle:
                 actor_id=actor_id,
                 outcome="rejected",
                 duration_ms=round((time.perf_counter() - started) * 1000, 2),
+            )
+            raise
+        except Exception as exc:
+            duration_ms = round((time.perf_counter() - started) * 1000, 2)
+            try:
+                self.repository.record_failure(
+                    post_id,
+                    action=action,
+                    actor_type=actor_type,
+                    actor_id=actor_id,
+                    error=str(exc)[:2000],
+                    request_id=current_request_id(),
+                )
+            except Exception:
+                logger.warning(
+                    "Failed to record failed Post event post_id=%s",
+                    post_id,
+                    exc_info=True,
+                )
+            log_post_transition(
+                post_id=post_id,
+                status="unknown",
+                action=action,
+                actor_type=actor_type,
+                actor_id=actor_id,
+                outcome="error",
+                duration_ms=duration_ms,
             )
             raise
 

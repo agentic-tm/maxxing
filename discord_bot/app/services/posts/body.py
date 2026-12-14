@@ -153,6 +153,7 @@ class BodyService:
             item_max_chars=self.settings.post_body_item_max_chars,
             temperature=self.settings.post_body_ai_temperature,
             max_attempts=self.settings.post_body_max_attempts,
+            post_id=post_id,
         )
 
         error: str | None = None

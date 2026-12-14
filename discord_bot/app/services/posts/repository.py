@@ -821,6 +821,42 @@ class PostRepository:
             ALLOWED_TRANSITIONS[current_status],
         )
 
+    def record_failure(
+        self,
+        post_id: int,
+        *,
+        action: str,
+        actor_type: PostActor,
+        actor_id: str | None,
+        error: str,
+        request_id: str | None = None,
+    ) -> None:
+        metadata: dict[str, Any] = {"action": action, "error": error}
+        if request_id:
+            metadata["request_id"] = request_id
+        with self.db.connection() as conn, conn:
+            exists = conn.execute(
+                "SELECT 1 FROM posts WHERE id = %s",
+                (post_id,),
+            ).fetchone()
+            if exists is None:
+                return
+            conn.execute(
+                """
+                INSERT INTO post_events (
+                    post_id, event, actor_type, actor_id, metadata, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    post_id,
+                    PostEventType.FAILED,
+                    actor_type,
+                    actor_id,
+                    Jsonb(metadata),
+                    utcnow(),
+                ),
+            )
+
     @staticmethod
     def _ballot_count(conn, post_id: int) -> int:
         row = conn.execute(

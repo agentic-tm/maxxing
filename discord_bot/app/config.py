@@ -81,6 +81,7 @@ class Settings(BaseSettings):
     post_body_fallback_enabled: bool = True
 
     log_level: str = "INFO"
+    log_format: Literal["text", "json"] = "text"
 
     @field_validator("week_timezone")
     @classmethod

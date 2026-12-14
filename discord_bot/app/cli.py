@@ -4,7 +4,6 @@ import argparse
 import asyncio
 import hashlib
 import json
-import logging
 import sys
 from datetime import datetime, timezone
 from email import policy
@@ -15,6 +14,7 @@ from pathlib import Path
 from app.ai.client import build_ai_client
 from app.config import Settings, get_settings, normalize_address
 from app.db import Database
+from app.log_config import configure_logging
 from app.services.digest import DigestService
 from app.services.events.service import SyncBusyError, sync_events
 from app.services.posts import PostLifecycle, PostRepository
@@ -401,10 +401,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     settings = get_settings()
-    logging.basicConfig(
-        level=getattr(logging, settings.log_level.upper(), logging.INFO),
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
+    configure_logging(settings.log_level, settings.log_format)
     parser = build_parser()
     args = parser.parse_args(argv)
     return int(args.func(args, settings))

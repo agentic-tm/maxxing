@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+import time
+import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -10,6 +12,7 @@ from app.ai.client import build_ai_client
 from app.api import digests, emails, events, ingest, posts
 from app.config import Settings, get_settings
 from app.db import Database
+from app.log_config import configure_logging, log_event, request_id_var
 from app.services.digest import DigestService
 from app.services.idempotency import IdempotencyStore
 from app.services.posts import (
@@ -23,13 +26,30 @@ from app.services.processor import Processor
 
 logger = logging.getLogger(__name__)
 
+_REQUEST_ID_MAX_CHARS = 200
+
+
+def _resolve_request_id(value: str | None) -> str:
+    candidate = (value or "").strip()
+    if 1 <= len(candidate) <= _REQUEST_ID_MAX_CHARS and candidate.isprintable():
+        return candidate
+    return uuid.uuid4().hex
+
+
+def _actor_fields(request: Request) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    actor_type = getattr(request.state, "actor_type", None)
+    actor_id = getattr(request.state, "actor_id", None)
+    if actor_type is not None:
+        fields["actor_type"] = actor_type
+    if actor_id is not None:
+        fields["actor_id"] = actor_id
+    return fields
+
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
-    logging.basicConfig(
-        level=getattr(logging, settings.log_level.upper(), logging.INFO),
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
+    configure_logging(settings.log_level, settings.log_format)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -96,6 +116,49 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
 
+    @app.middleware("http")
+    async def log_request(request: Request, call_next):
+        request_id = _resolve_request_id(request.headers.get("x-request-id"))
+        request.state.request_id = request_id
+        token = request_id_var.set(request_id)
+        started = time.perf_counter()
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            log_event(
+                logger,
+                logging.ERROR,
+                "http_request",
+                method=request.method,
+                path=request.url.path,
+                status_code=500,
+                duration_ms=round((time.perf_counter() - started) * 1000, 2),
+                error=f"{type(exc).__name__}: {exc}",
+                exc_info=True,
+                **_actor_fields(request),
+            )
+            raise
+        else:
+            level = (
+                logging.DEBUG
+                if request.url.path == "/healthz"
+                else logging.INFO
+            )
+            log_event(
+                logger,
+                level,
+                "http_request",
+                method=request.method,
+                path=request.url.path,
+                status_code=response.status_code,
+                duration_ms=round((time.perf_counter() - started) * 1000, 2),
+                **_actor_fields(request),
+            )
+            response.headers["X-Request-Id"] = request_id
+            return response
+        finally:
+            request_id_var.reset(token)
+
     @app.get("/")
     async def root() -> dict:
         return {
@@ -121,12 +184,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.exception_handler(Exception)
     async def internal_error(request: Request, exc: Exception) -> JSONResponse:
-        logger.exception(
-            "Unhandled error method=%s path=%s",
-            request.method,
-            request.url.path,
-        )
-        return JSONResponse(
+        response = JSONResponse(
             status_code=500,
             content={
                 "detail": {
@@ -136,6 +194,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 }
             },
         )
+        request_id = getattr(request.state, "request_id", None)
+        if request_id:
+            response.headers["X-Request-Id"] = request_id
+        return response
 
     app.include_router(ingest.router, prefix="/api/v1")
     app.include_router(digests.router, prefix="/api/v1")

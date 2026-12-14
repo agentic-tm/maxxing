@@ -428,6 +428,8 @@ class ShortlistService:
                 max_reason_chars=self.settings.shortlist_max_reason_chars,
                 temperature=self.settings.shortlist_ai_temperature,
                 max_attempts=self.settings.shortlist_max_attempts,
+                post_id=post_id,
+                batch=batch_index,
             )
             try:
                 result: ShortlistResult = await self.ai_client.rank_shortlist(

@@ -185,17 +185,17 @@ Done when:
 
 ## Phase B6: Application logging
 
-Status: planned. Land before the production deploy.
+Status: complete. Verified with the full suite (229 passed), including a route-level trace from an HTTP request into its shortlist AI call, and a real HTTP run with `LOG_FORMAT=json` and `LOG_LEVEL=DEBUG` on a disposable database. The run returned the supplied and generated request IDs, logged `/healthz` at debug, included actor fields on an authenticated route, and logged no tokens or request bodies. Request middleware now accepts or generates `X-Request-Id`, returns it on every response, and logs one `http_request` line with method, path, status, duration, request ID, and actor fields, at debug for `/healthz`. The structured `log_event` path carries the request ID into `post_transition` and a new `failed` audit event written on unexpected lifecycle errors. The AI client emits one `ai_call` line per live call with operation, model, response format, post ID or batch, outcome, duration, token counts, and a truncated error, and the strict-mode rejection log names `json_schema` and the `json_object` fallback. `LOG_FORMAT` selects a text or JSON formatter without a new dependency; JSON records are one line and text tracebacks follow their log line.
 
-The app has basic Python logging and the B2 transition logs. It does not log requests, request IDs, successful AI calls, or which response format the AI client used. The response format behavior is fixed in B3, so there is no setting or database audit field to add.
+Before this phase the app had basic Python logging and the B2 transition logs. It did not log requests, request IDs, successful AI calls, or which response format the AI client used. The response format behavior was fixed in B3, so there is no setting or database audit field to add.
 
-- [ ] Log one structured line per AI call with `operation` (`digest`, `shortlist`, `body`), `model`, `response_format` (`json_schema` or `json_object`), `post_id` or `batch`, `outcome`, `duration_ms`, `prompt_tokens`, `completion_tokens`, and `error` when present. The error log must name the rejected `json_schema` mode and the fallback. Never log prompts, email bodies, API keys, or full model responses.
-- [ ] Add request logging for the API with `method`, `path`, `status_code`, `duration_ms`, `request_id`, and the actor fields when known. Do not log request bodies. Log `/healthz` at debug.
-- [ ] Add a request ID. Accept `X-Request-Id` or generate one, return it in the response, and include it in every log line for that request.
-- [ ] Add `LOG_FORMAT=text|json`, with `text` as the default for local development and `json` for production. Keep `LOG_LEVEL`. Use a small custom formatter, with no new dependency unless one is already present.
-- [ ] Include `request_id` in the existing `post_transition` log and in the `failed` audit event when present.
-- [ ] Add tests for the AI call log fields, the `json_schema` rejection log, request ID propagation, and the JSON formatter.
-- [ ] Document the log fields in `.env.example` and `.env.production.example`.
+- [x] Log one structured line per AI call with `operation` (`digest`, `shortlist`, `body`), `model`, `response_format` (`json_schema` or `json_object`), `post_id` or `batch`, `outcome`, `duration_ms`, `prompt_tokens`, `completion_tokens`, and `error` when present. The error log must name the rejected `json_schema` mode and the fallback. Never log prompts, email bodies, API keys, or full model responses.
+- [x] Add request logging for the API with `method`, `path`, `status_code`, `duration_ms`, `request_id`, and the actor fields when known. Do not log request bodies. Log `/healthz` at debug.
+- [x] Add a request ID. Accept `X-Request-Id` or generate one, return it in the response, and include it in every log line for that request.
+- [x] Add `LOG_FORMAT=text|json`, with `text` as the default for local development and `json` for production. Keep `LOG_LEVEL`. Use a small custom formatter, with no new dependency unless one is already present.
+- [x] Include `request_id` in the existing `post_transition` log and in the `failed` audit event when present.
+- [x] Add tests for the AI call log fields, the `json_schema` rejection log, request ID propagation, and the JSON formatter.
+- [x] Document the log fields in `.env.example` and `.env.production.example`.
 
 References: [07 triggers and auth](../.scratch/weekly-post-pipeline/issues/07-backend-triggers-auth-observability.md).
 

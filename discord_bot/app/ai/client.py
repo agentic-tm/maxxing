@@ -4,7 +4,9 @@ import asyncio
 import json
 import logging
 import re
+import time
 import uuid
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 import httpx
@@ -32,6 +34,7 @@ from app.ai.schemas import (
     ShortlistResult,
 )
 from app.config import Settings
+from app.log_config import log_event
 from app.services.links import is_low_value_link
 
 logger = logging.getLogger(__name__)
@@ -43,6 +46,15 @@ class AIError(RuntimeError):
 
 class AIConfigurationError(AIError):
     pass
+
+
+@dataclass(frozen=True)
+class Completion:
+    payload: Any
+    model: str
+    prompt_tokens: int
+    completion_tokens: int
+    response_format: str
 
 
 class AIClient(Protocol):
@@ -162,80 +174,186 @@ class LiveAIClient:
         return f"{base}/chat/completions"
 
     async def summarize(self, request: DigestRequest) -> AIResult:
-        payload, model, prompt_tokens, completion_tokens = await self._complete_json(
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": build_user_prompt(request)},
-            ],
-            temperature=0.2,
-            schema_name="newsletter_digest",
-            schema=DigestDraft.model_json_schema(),
-            max_attempts=3,
-        )
+        started = time.perf_counter()
         try:
-            draft = DigestDraft.model_validate(payload)
-        except ValidationError as exc:
-            raise AIError(f"AI output did not match the schema: {exc}") from exc
+            completion = await self._complete_json(
+                operation="digest",
+                messages=[
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": build_user_prompt(request)},
+                ],
+                temperature=0.2,
+                schema_name="newsletter_digest",
+                schema=DigestDraft.model_json_schema(),
+                max_attempts=3,
+            )
+            try:
+                draft = DigestDraft.model_validate(completion.payload)
+            except ValidationError as exc:
+                raise AIError(
+                    f"AI output did not match the schema: {exc}"
+                ) from exc
+        except Exception as exc:
+            self._log_call(
+                operation="digest",
+                outcome="error",
+                started=started,
+                batch=request.batch,
+                error=exc,
+            )
+            raise
+
+        self._log_call(
+            operation="digest",
+            outcome="ok",
+            started=started,
+            completion=completion,
+            batch=request.batch,
+        )
         return AIResult(
             draft=draft,
-            model=model,
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
+            model=completion.model,
+            prompt_tokens=completion.prompt_tokens,
+            completion_tokens=completion.completion_tokens,
         )
 
     async def rank_shortlist(self, request: ShortlistRequest) -> ShortlistResult:
-        payload, model, prompt_tokens, completion_tokens = await self._complete_json(
-            messages=[
-                {"role": "system", "content": SHORTLIST_SYSTEM_PROMPT},
-                {"role": "user", "content": build_shortlist_prompt(request)},
-            ],
-            temperature=request.temperature,
-            schema_name="weekly_shortlist",
-            schema=ShortlistDraft.model_json_schema(),
-            max_attempts=request.max_attempts,
-        )
+        started = time.perf_counter()
         try:
-            draft = ShortlistDraft.model_validate(payload)
-        except ValidationError as exc:
-            raise AIError(f"AI output did not match the schema: {exc}") from exc
+            completion = await self._complete_json(
+                operation="shortlist",
+                messages=[
+                    {"role": "system", "content": SHORTLIST_SYSTEM_PROMPT},
+                    {"role": "user", "content": build_shortlist_prompt(request)},
+                ],
+                temperature=request.temperature,
+                schema_name="weekly_shortlist",
+                schema=ShortlistDraft.model_json_schema(),
+                max_attempts=request.max_attempts,
+            )
+            try:
+                draft = ShortlistDraft.model_validate(completion.payload)
+            except ValidationError as exc:
+                raise AIError(
+                    f"AI output did not match the schema: {exc}"
+                ) from exc
+        except Exception as exc:
+            self._log_call(
+                operation="shortlist",
+                outcome="error",
+                started=started,
+                post_id=request.post_id,
+                batch=request.batch,
+                error=exc,
+            )
+            raise
+
+        self._log_call(
+            operation="shortlist",
+            outcome="ok",
+            started=started,
+            completion=completion,
+            post_id=request.post_id,
+            batch=request.batch,
+        )
         return ShortlistResult(
             draft=draft,
-            model=model,
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
+            model=completion.model,
+            prompt_tokens=completion.prompt_tokens,
+            completion_tokens=completion.completion_tokens,
         )
 
     async def generate_body_intro(self, request: BodyRequest) -> BodyResult:
-        payload, model, prompt_tokens, completion_tokens = await self._complete_json(
-            messages=[
-                {"role": "system", "content": BODY_SYSTEM_PROMPT},
-                {"role": "user", "content": build_body_prompt(request)},
-            ],
-            temperature=request.temperature,
-            schema_name="weekly_body_intro",
-            schema=BodyDraft.model_json_schema(),
-            max_attempts=request.max_attempts,
-        )
+        started = time.perf_counter()
         try:
-            draft = BodyDraft.model_validate(payload)
-        except ValidationError as exc:
-            raise AIError(f"AI output did not match the schema: {exc}") from exc
+            completion = await self._complete_json(
+                operation="body",
+                messages=[
+                    {"role": "system", "content": BODY_SYSTEM_PROMPT},
+                    {"role": "user", "content": build_body_prompt(request)},
+                ],
+                temperature=request.temperature,
+                schema_name="weekly_body_intro",
+                schema=BodyDraft.model_json_schema(),
+                max_attempts=request.max_attempts,
+            )
+            try:
+                draft = BodyDraft.model_validate(completion.payload)
+            except ValidationError as exc:
+                raise AIError(
+                    f"AI output did not match the schema: {exc}"
+                ) from exc
+        except Exception as exc:
+            self._log_call(
+                operation="body",
+                outcome="error",
+                started=started,
+                post_id=request.post_id,
+                error=exc,
+            )
+            raise
+
+        self._log_call(
+            operation="body",
+            outcome="ok",
+            started=started,
+            completion=completion,
+            post_id=request.post_id,
+        )
         return BodyResult(
             draft=draft,
-            model=model,
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
+            model=completion.model,
+            prompt_tokens=completion.prompt_tokens,
+            completion_tokens=completion.completion_tokens,
+        )
+
+    def _log_call(
+        self,
+        *,
+        operation: str,
+        outcome: str,
+        started: float,
+        completion: Completion | None = None,
+        post_id: int | None = None,
+        batch: int | None = None,
+        error: BaseException | None = None,
+    ) -> None:
+        fields: dict[str, Any] = {
+            "operation": operation,
+            "model": completion.model if completion else self.model,
+            "response_format": (
+                completion.response_format if completion else None
+            ),
+            "outcome": outcome,
+            "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+            "prompt_tokens": completion.prompt_tokens if completion else 0,
+            "completion_tokens": (
+                completion.completion_tokens if completion else 0
+            ),
+        }
+        if post_id is not None:
+            fields["post_id"] = post_id
+        if batch is not None:
+            fields["batch"] = batch
+        if error is not None:
+            fields["error"] = str(error)[:500]
+        log_event(
+            logger,
+            logging.INFO if outcome == "ok" else logging.ERROR,
+            "ai_call",
+            **fields,
         )
 
     async def _complete_json(
         self,
         *,
+        operation: str,
         messages: list[dict[str, Any]],
         temperature: float,
         schema_name: str,
         schema: dict[str, Any],
         max_attempts: int,
-    ) -> tuple[Any, str, int, int]:
+    ) -> Completion:
         base_payload: dict[str, Any] = {
             "model": self.model,
             "messages": messages,
@@ -254,6 +372,7 @@ class LiveAIClient:
         ]
 
         response: httpx.Response | None = None
+        chosen_format = ""
         last_error = ""
         for response_format in attempts:
             payload = dict(base_payload)
@@ -265,13 +384,33 @@ class LiveAIClient:
             )
 
             if candidate.status_code in {400, 404, 422}:
+                rejected = str(response_format.get("type"))
                 last_error = (
                     f"HTTP {candidate.status_code}: {candidate.text[:500]}"
                 )
+                fallback = "json_object" if rejected == "json_schema" else None
+                if fallback is not None:
+                    message = (
+                        "AI endpoint rejected response_format=%s, "
+                        "falling back to %s: %s"
+                    )
+                    args: tuple[Any, ...] = (rejected, fallback, last_error)
+                else:
+                    message = "AI endpoint rejected response_format=%s: %s"
+                    args = (rejected, last_error)
                 logger.error(
-                    "AI endpoint rejected response_format=%s: %s",
-                    response_format.get("type"),
-                    last_error,
+                    message,
+                    *args,
+                    extra={
+                        "event": "ai_response_format_rejected",
+                        "fields": {
+                            "operation": operation,
+                            "model": self.model,
+                            "response_format": rejected,
+                            "fallback": fallback,
+                            "error": last_error[:500],
+                        },
+                    },
                 )
                 continue
 
@@ -282,6 +421,7 @@ class LiveAIClient:
                 )
 
             response = candidate
+            chosen_format = str(response_format.get("type"))
             break
 
         if response is None:
@@ -303,11 +443,12 @@ class LiveAIClient:
         payload = self._parse_json(text)
         usage = data.get("usage") or {}
 
-        return (
-            payload,
-            str(data.get("model") or self.model),
-            int(usage.get("prompt_tokens") or 0),
-            int(usage.get("completion_tokens") or 0),
+        return Completion(
+            payload=payload,
+            model=str(data.get("model") or self.model),
+            prompt_tokens=int(usage.get("prompt_tokens") or 0),
+            completion_tokens=int(usage.get("completion_tokens") or 0),
+            response_format=chosen_format,
         )
 
     def _headers(self) -> dict[str, str]:
